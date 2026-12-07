@@ -30,5 +30,5 @@ name = "zerodroid-input-core"
 version = "0.1.0"
 
 [[package]]
-name = "zerodroid-vm-spec-core"
+name = "zerodroid-partition-store"
 version = "0.1.0"
