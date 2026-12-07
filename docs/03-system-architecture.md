@@ -2,75 +2,83 @@
 
 ## 当前执行架构
 
-ZeroDroid 采用 Native ARM64 firmware userspace compatibility runtime。固件程序由宿主 ARM64 CPU 原生执行，ZeroDroid 在 ELF loader、syscall ABI、Android userspace API、IPC 和 HAL 边界提供兼容实现。当前路线不启动固件 Guest Kernel。
+ZeroDroid 是 ARM64 硬件虚拟化 Android Guest VM。Guest 内运行 ACK/GKI Kernel、Android init、Binder、HAL、Framework 和 System Server。通过替换 Guest System 分区，可在同一个兼容的 Guest Kernel family 上运行多个 Android GSI。
+
+**不使用 QEMU 的任何模式或回退路径。** Guest CPU 必须通过真实硬件虚拟化执行；VMM/backend 采用非 QEMU 实现，候选 KVM+crosvm 或平台虚拟化服务必须经过宿主权限和设备验证。
 
 ```text
-Android Host App / Runtime Service
+Android Host App / Foreground Service
               |
            JNI / C ABI
               |
-     Native ARM64 Runtime (C++)
-       |        |        |       |
-     ELF     Syscall   Process   Android ABI
-    Loader   Engine    Model    Profiles
-       |        |        |       |
-       +--------+--------+-------+
-                |
-      Firmware Service Runtime
-        |          |          |
-    Binder IPC   EGL/GLES   Audio Adapter
-      Broker      Bridge    HAL/Policy
-        |          |          |
-        +----------+----------+
-                   |
-             Android Host APIs
+        ZeroDroid Native Core
+         |       |        |
+      VM Core  Image   Capability
+               Engine    Gate
+         |       |        |
+         |       +-- Rust parsers
+         |            boot / sparse / super / AVB
+         |            GSI / VINTF / Guest Profile
+         |
+     Non-QEMU VMM Backend
+      KVM / platform VM service
+              |
+       ARM64 Guest Virtual Machine
+              |
+       Reusable ACK / GKI Kernel
+              |
+      Guest Virtual Device Drivers
+              |
+       Guest Android Userspace
+      init / Binder / HAL / Framework
+              |
+      GSI system + system_ext + product
+              |
+       Guest Vendor / VINTF Profile
 
-       Rust Firmware Importer
-       |       |       |       |
-     Sparse   Boot   Ramdisk  init rc
-       |       |       |       |
-       +-------+-------+-------+
-                   |
-        Firmware Manifest / Startup Plan
+Host Device Bridges: display / input / GPU / audio / network / storage
 ```
 
 ## 分层
 
-1. Android Application：固件导入、实例管理、运行日志、显示、输入和设置。
-2. Application Service Layer：前台服务、权限门控、持久化任务、通知和 UI 生命周期解耦。
-3. JNI / C ABI：Kotlin 与 Native Core 的稳定边界，提供句柄、事件、错误码和能力查询。
-4. Firmware Importer（Rust）：分区、Sparse、Boot、ramdisk、init rc、ELF inventory 和 manifest 解析。
-5. Native Runtime（C++）：AArch64 ELF loader、linker namespace、syscall compatibility engine、进程/线程/信号/FD/mmap 模型。
-6. Android Compatibility Profiles：按 Android release 管理 syscall、Bionic、linker、属性、Binder、HAL 和服务差异。
-7. Service Bridges：Binder userspace broker、EGL/GLES forwarding、Audio HAL/policy adapter。
-8. Security & Isolation：文件视图、UID/GID 映射、权限检查、资源限制、IPC ACL 和审计日志。
+1. Android Application：VM 创建、GSI 导入、运行显示、输入、日志和设置。
+2. Application Service Layer：前台服务、权限、持久化任务、通知和 UI 生命周期解耦。
+3. JNI / C ABI：稳定的 VM、镜像、能力查询、事件和错误边界。
+4. VM Core（C++）：VM 状态机、资源管理、启动编排、设备拓扑和生命周期。
+5. Backend Adapter：统一非 QEMU 虚拟化接口；根据实际平台选择 KVM/VMM 或系统虚拟化服务。
+6. Guest Kernel：ARM64 ACK/GKI，包含所需 VirtIO/虚拟设备驱动与 Android 配置。
+7. Guest Platform：init、SELinux、Binder、VINTF、HAL、Framework、System Server。
+8. Image & Storage Engine（Rust/C++）：boot、vendor_boot、init_boot、sparse、super/LP、AVB、GSI 分区与 userdata。
+9. Host/Guest Bridge：vsock/共享内存/虚拟设备通道及受控 GPU、音频、输入、网络桥接。
+10. Compatibility Matrix：Guest Kernel release、KMI、Android GSI release、VINTF、Vendor HAL 和设备能力的匹配规则。
+
+## 多版本 GSI 机制
+
+- Guest Kernel 与 GSI System 分区独立版本化。
+- 每个 Guest Kernel release 记录 kernel version、Android ACK branch、KMI、config、modules、toolchain 和虚拟设备 ABI。
+- 每个 GSI manifest 记录 Android release/API、VNDK/VINTF、分区布局、所需 kernel features 和启动参数。
+- Compatibility Resolver 在 VM 创建前匹配 Kernel/GSI/Vendor profile。
+- 只有在 AOSP 支持矩阵覆盖且 ZeroDroid 自动化/真机测试通过时，才标记组合兼容。
+- Kernel family 不兼容时选择另一受支持 Guest Kernel profile；不能强行用一个 kernel binary 覆盖所有版本。
 
 ## 模块边界
 
-- UI 不直接操作 syscall engine、设备节点或固件服务。
-- JNI 不承担长期实例状态的唯一存储。
-- Firmware Importer 只解析输入并生成声明式计划，不执行固件脚本。
-- ELF loader 只加载通过格式、依赖、权限和 profile 检查的目标。
-- Syscall engine 不得无审计地透传宿主敏感 syscall。
-- Binder broker 不得伪造服务 ready；服务状态必须来自实际注册与健康检查。
-- Graphics/Audio bridge 只暴露宿主可用且已授权的能力。
-- LD_PRELOAD 仅作为动态符号垫片，不替代 syscall 拦截或安全隔离。
+- UI 不直接操作 VMM、KVM fd 或设备节点。
+- JNI 不持有长期 VM 状态的唯一副本。
+- Image Engine 不执行导入镜像中的任意脚本。
+- Backend 只负责 VM/vCPU/memory/interrupt/device transport 生命周期，不解析 Android GSI 兼容语义。
+- Guest Binder 与 Host Binder 域隔离；跨边界调用必须经过受控 bridge。
+- Guest HAL 只报告实际由虚拟设备提供的能力。
+- 所有权限和能力必须区分 detected、available、authorized、implemented、validated。
 
-## 运行时生命周期
+## 生命周期与状态
 
-实例生命周期应描述为 IMPORTED → INSPECTED → PREPARED → STARTING → RUNNING → STOPPING → STOPPED/FAILED。每个状态带有 manifest hash、profile id、能力协商结果和诊断事件。历史 `zvm_vm_*` C ABI 名称在完成 ABI 迁移前暂时保留，但不能暗示存在 Guest Kernel 或 VMM。
-
-## 兼容性与能力门控
-
-每个 Android release profile 独立声明 syscall coverage、Bionic/linker ABI、Binder 语义、init 语法、HAL adapter 和 GPU/audio 能力。宿主能力分为 detected、available、authorized、implemented、negotiated 五层；只有全部满足才向固件服务报告可用。
-
-## 可观测性
-
-每个模块输出结构化日志、指标和诊断事件。日志区分 Host、Firmware、Runtime、Service 和 Bridge，并记录 syscall id、错误域、profile、服务依赖和桥接能力；避免记录密钥、认证数据或敏感内容。
+实例状态建议：IMPORTED → VALIDATED → PREPARED → STARTING → RUNNING → STOPPING → STOPPED/FAILED。事件包括 kernel boot、first-stage mount、init、servicemanager、zygote、system_server、surfaceflinger、launcher、设备桥状态和错误原因。
 
 ## 明确禁止
 
-- 禁止 QEMU user-mode、system-mode、TCG、KVM accelerator 或任何 QEMU fallback。
-- 当前执行路线不使用 AVF/crosvm/KVM/Guest Kernel 作为后端。
-- 不将 chroot/proot/容器描述为 syscall compatibility engine。
-- 不将“导入固件”或“启动一个 ELF”描述为完整 Android 系统启动。
+- QEMU user-mode/system-mode/TCG/KVM accelerator 及任何 fallback。
+- 通过宿主 syscall hook 模拟 Guest Kernel。
+- 把 GSI 当作包含 kernel、vendor 和完整设备启动链的全量固件。
+- 把单一 GKI 描述为对 Android 5.0–17 无条件兼容。
+- 在后端未启动真实 Guest Kernel 时报告 VM RUNNING。
