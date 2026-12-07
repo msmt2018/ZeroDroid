@@ -6,6 +6,6 @@ license = "AGPL-3.0-only"
 description = "Bounded, memory-safe parsers for ZeroDroid image container metadata"
 
 [lib]
-crate-type = ["rlib", "staticlib"]
+crate-type = ["rlib"]
 
 [dependencies]
