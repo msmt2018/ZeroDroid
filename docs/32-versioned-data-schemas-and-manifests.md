@@ -121,3 +121,36 @@ Resource Budget 记录 requested range、host reserve、backend hard limit、pro
 仓库后续应提供最小合法 VM Spec、adaptive 资源边界、完整 Cuttlefish Profile、GSI-only 不完整 Image Set、动态分区 super 图、AVB 链损坏、设备 feature 缺失、未知字段/major、数值溢出、重复 ID、路径穿越和超大数组 fixture。
 
 Kotlin、C++、Rust 对同一 fixture 的解析结果必须一致；迁移有逐版本测试；容量和 offset 统一字节且有范围检查；VM Spec、Runtime Snapshot、ROM Manifest 和 Profile 不得混淆；设备配置来自 negotiated manifest；未验证 Profile 不得显示为稳定可运行。
+
+### Resource Budget 扩展：Guest Kernel 预算
+
+Resource Budget schema 必须区分 Guest 可见 RAM 与 Host 侧实际成本，并包含 Kernel 专属预算：
+
+```json
+{
+  "guest_memory": {
+    "requested_bytes": 4294967296,
+    "kernel": {
+      "image_runtime_bytes": 0,
+      "dynamic_baseline_bytes": 0,
+      "module_resident_bytes": 0,
+      "boot_peak_bytes": 0,
+      "reserved_memory_bytes": 0,
+      "cma_bytes": 0,
+      "reclaimable_cache_target_bytes": 0,
+      "measurement": "estimated"
+    },
+    "userspace_minimum_bytes": 0,
+    "runtime_headroom_bytes": 0
+  },
+  "host_memory_overhead": {
+    "vmm_rss_bytes": 0,
+    "stage2_page_tables_bytes": 0,
+    "vcpu_threads_bytes": 0,
+    "shared_buffers_bytes": 0,
+    "backing_cache_bytes": 0
+  }
+}
+```
+
+数值为 schema 示例占位，不是推荐默认值。Kernel 内存分项属于 Guest RAM 的组成/占用，不应在 requested_bytes 上再次相加；Host overhead 单独参与 Host capacity check。boot_peak_bytes 用于启动前 admission control，steady-state measurements 用于运行期 ResourceGovernor。每个 Kernel build、config、module set 和 virtual device manifest 需要关联独立预算 profile。
