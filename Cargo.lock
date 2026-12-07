@@ -23,6 +23,17 @@ dependencies = [
 [[package]]
 name = "zerodroid-display-core"
 version = "0.1.0"
+dependencies = [
+ "zerodroid-image-core",
+ "zerodroid-vm-spec-core",
+]
+
+[[package]]
+name = "zerodroid-guest-memory"
+version = "0.1.0"
+dependencies = [
+ "zerodroid-vm-spec-core",
+]
 
 [[package]]
 name = "zerodroid-fastboot-core"
