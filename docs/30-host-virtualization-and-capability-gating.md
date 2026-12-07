@@ -34,9 +34,23 @@ AVF：检测设备实际提供的 API、VirtualizationService、权限和支持�
 
 软件 CPU 仿真（包括 QEMU TCG）不属于 ZeroDroid 运行后端，也不得作为完整 Guest 的自动 fallback。没有可用硬件虚拟化时，应明确报告设备不支持完整 VM。
 
-## 3.2 能力探测执行框架
+### 3.2 能力探测执行框架
 
 AndroidHostCapabilityDiscovery 已将 AndroidHostArchitectureProbe、AndroidAvfCapabilityProbe、AndroidKvmCapabilityProbe 接入 HostCapabilityDiscovery。Android AVF probe 使用官方 system feature 字符串和 MANAGE_VIRTUAL_MACHINE 权限检查；由于 VirtualMachineManager 属于受限 @SystemApi，普通 public SDK adapter 不通过反射或隐藏 Binder 查询服务状态及 VM 类型，因此 serviceAvailable 保持 UNKNOWN、supportedVmTypes 为空。Android KVM probe 将 Native C ABI 的 device/API 与临时 VM_CREATE 结果映射为独立证据；EL2、Stage-2、GIC 仍保持 UNKNOWN。HostCapabilityDiscovery 将普通异常和 LinkageError 转成 ERROR 事实并附带来源与异常类型；协程取消继续向上传播。报告同时返回原始证据、后端决策和探测失败记录，便于 UI/日志解释阻断原因。
+
+### 3.3 AVF Android API 的真实可用边界（AOSP）
+
+- AVF Java API 位于 `android.system.virtualmachine`，从 Android 14 / API 34 引入；这些接口是可选的 `@SystemApi`，不属于普通应用可依赖的稳定公开 SDK。
+- 创建/运行 VM 需要 `android.permission.MANAGE_VIRTUAL_MACHINE`。该权限为受限权限：Android 14 仅平台特权应用可用；Android 15 起可授予预装应用；AOSP 开发测试环境可通过 ADB 授予。仅在 Manifest 声明权限不会获得授权。
+- `PackageManager.hasSystemFeature("android.software.virtualization_framework")` 只证明设备声明了 AVF Framework Feature。它不能证明 VirtualizationService 可访问、当前 APK 已获授权、protected/non-protected VM 能力，或目标 Guest 可以启动。
+- 在受支持的系统集成中，应通过 `VirtualMachineManager` 的实际实例及 `getCapabilities()` 区分 protected VM（capability bit 1）和 non-protected VM（capability bit 2）。无法合法调用该 System API 时，service、VM type 和 create permission 必须保持 UNKNOWN/ACCESS_DENIED，不能用设备型号、API level 或 Feature 位代填。
+- 标准 AVF 应用 API 的主要工作流是运行 Microdroid，并执行 APK 中的 Native payload。它不是普通第三方 APK 可任意指定自定义 Kernel、Bootloader、完整 ROM 和设备树的通用接口。AOSP 的自定义 VM 配置还受 `USE_CUSTOM_VIRTUAL_MACHINE` 等受限权限约束。
+- Microdroid 是精简 Android：提供 Bionic/部分 NDK、Verified Boot、SELinux、Binder RPC over vsock、AuthFS、APEX 和 APK payload；不提供 Android `android.*` Java API、SystemServer、Zygote、Graphics/UI 或 HAL。不能把“Microdroid 启动成功”报告为完整 Android ROM 已启动。
+- 因此 ZeroDroid 必须分开建模：①普通 APK 可公开探测的 AVF feature/权限证据；②平台/预装授权后可调用的 AVF Java API；③平台级自定义 Guest 启动能力；④完整 Android Guest 的 Kernel、DTB、Vendor、图形与设备桥接能力。只有对应层全部通过验证，才允许报告相应能力。
+
+### 3.4 Android 应用侧 AVF 探测实现
+
+`app/.../AndroidAvfCapabilityProbe.kt` 只使用公开 SDK 可验证的系统 Feature 和当前应用权限。由于 AVF Manager 属于 System API，普通应用适配器不通过隐藏 API 反射访问它；Feature 存在时，若无法取得受支持的特权适配器证据，仍将 service 和 VM type 标记为 UNKNOWN。该实现是安全门控的一部分，不是 AVF VM 启动后端。
 
 ## 4. Root、Shizuku 与系统权限
 
