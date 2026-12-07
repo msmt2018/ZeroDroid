@@ -64,3 +64,27 @@ Guest RAM 动态回收必须依赖 VMM 和 Guest Kernel 的明确支持，例如
 ## 输出与更新
 
 HostCapabilitySnapshot 带时间戳、来源、可信度和版本。静态硬件变化较少，动态资源状态按需更新并去抖。每次策略决策记录原因、旧值、新值和是否成功。
+
+## Guest Kernel 资源预算（强制纳入）
+
+Guest RAM 预算必须显式包含 Guest Kernel，而不是只按 Android userspace/GSI 估算。Kernel 使用的内存属于 Guest physical RAM，不能在 Guest RAM 总量之外重复计算；但它必须在启动前和运行期分别估算、监控并预留。
+
+预算至少拆分为：
+
+- **Kernel image/runtime**：解压后的内核映像、静态内核段、内核映射和启动早期分配。
+- **Kernel dynamic memory**：page tables、slab/slub、vmalloc、per-CPU、内核栈、驱动对象和网络/Binder 缓冲。
+- **Kernel modules**：模块代码、数据、符号/重定位及模块加载峰值；模块驻留内存计入 Guest Kernel。
+- **Boot memory**：DTB、initramfs/ramdisk、bootconfig、early allocator、initrd 解包/释放前的峰值。
+- **Reserved memory**：CMA、DMA pool、VirtIO/GPU carveout、设备共享缓冲和 Guest DTB 声明的 reserved-memory。确认其是否从 Guest 可用页中扣除，避免重复计数。
+- **Kernel caches/reclaimable**：page cache、dentry/inode cache、可回收 slab；按可回收性分类，不能全部当成可立即回收。
+- **Android userspace**：init、servicemanager、HAL、zygote、system_server、SurfaceFlinger、应用和 ART heap。
+- **Backend/Host overhead**：VMM 进程、vCPU 线程、stage-2 page tables、VM metadata、共享内存映射和图形缓冲。它们通常占用 Host RAM，但不一定属于 Guest 可见 RAM，必须单独核算。
+
+Resource Planner 应计算：
+`GuestRAM = KernelResident + KernelDynamic + BootPeak + Reserved + GuestUserspace + GuestHeadroom`
+并单独计算：
+`HostCost = GuestRAMBacking + VMMOverhead + Stage2Tables + SharedBuffers + HostCaches`
+
+启动预算采用 boot peak，而不是只采用稳态值。Guest 启动后可以释放 initramfs/early boot memory，但必须由 Guest Kernel 实际释放情况确认。运行期间通过 Guest 可用的 PSI、/proc/meminfo、vmstat、slabinfo、CMA 与 balloon 统计观测；不可获得时标记 UNKNOWN 并保守预留。
+
+Guest Kernel config、模块集合、VirtIO 设备、vCPU 数量、内存热插拔/balloon 能力都会改变内存曲线。每个 Kernel release 必须有独立的资源 profile 与实测启动峰值。禁止把 GSI userspace 的最低 RAM 需求直接当作 VM 的最低 RAM。
