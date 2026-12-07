@@ -172,3 +172,17 @@ Rust importer 不执行固件脚本，只解析并生成声明式 manifest：
 | End-to-end | 在目标 Android 设备上运行真实固件 ARM64 服务进程并记录 syscall/IPC/GPU/audio trace |
 
 当前以上是目标规范；实际完成情况必须由源码、CI 和设备测试逐项证明。
+
+
+## 13. 上游规范与源码基线
+
+以下是首批必须按版本固定并对照实现的官方资料。接入源码前需要记录 commit、许可证、构建方式和本地补丁；不能直接把某个 Android release 的 parser 行为套用到全部 5.0–17。
+
+- Android Boot Image header：<https://source.android.com/docs/core/architecture/bootloader/boot-image-header>
+- Generic boot partition 与 init_boot：<https://source.android.com/docs/core/architecture/partitions/generic-boot>
+- Vendor boot partitions / vendor ramdisk fragments：<https://source.android.com/docs/core/architecture/partitions/vendor-boot-partitions>
+- AOSP init language 与 rc 文件语义：<https://github.com/aosp-mirror/platform_system_core/blob/main/init/README.md>
+- AOSP init parser 实现：<https://github.com/aosp-mirror/platform_system_core/tree/main/init>
+- Android Bionic libc / dynamic linker：<https://github.com/aosp-mirror/platform_bionic>
+
+实施时应先复用规范和必要的 parser/ABI 数据，不要把 AOSP init daemon 本身直接运行在宿主上。init rc 的语义解析与命令执行必须拆开；ZeroDroid 只生成声明式 Startup Plan。
