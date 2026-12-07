@@ -137,6 +137,7 @@ zvm_status zvm_runtime_release(zvm_handle runtime_handle, zvm_error_info* out_er
 zvm_status zvm_vm_create(zvm_handle runtime_handle, const uint8_t* spec,
                          size_t spec_size, zvm_handle* out_vm,
                          zvm_error_info* out_error) {
+    if (!valid_error_buffer(out_error)) return ZVM_STATUS_INVALID_ARGUMENT;
     if (out_vm == nullptr || spec == nullptr || spec_size == 0U || spec_size > kMaxSpecBytes) {
         return fail(out_error, ZVM_STATUS_INVALID_ARGUMENT, "VM spec is null, empty, or exceeds 1 MiB");
     }
@@ -163,6 +164,7 @@ zvm_status zvm_vm_create(zvm_handle runtime_handle, const uint8_t* spec,
 
 zvm_status zvm_vm_start(zvm_handle runtime_handle, zvm_handle vm_handle,
                         zvm_error_info* out_error) {
+    if (!valid_error_buffer(out_error)) return ZVM_STATUS_INVALID_ARGUMENT;
     auto runtime = find_runtime(runtime_handle);
     if (!runtime) return fail(out_error, ZVM_STATUS_INVALID_HANDLE, "runtime handle is invalid or stale");
     auto vm = find_vm(runtime, vm_handle);
@@ -177,6 +179,7 @@ zvm_status zvm_vm_start(zvm_handle runtime_handle, zvm_handle vm_handle,
 
 zvm_status zvm_vm_stop(zvm_handle runtime_handle, zvm_handle vm_handle,
                        zvm_error_info* out_error) {
+    if (!valid_error_buffer(out_error)) return ZVM_STATUS_INVALID_ARGUMENT;
     auto runtime = find_runtime(runtime_handle);
     if (!runtime) return fail(out_error, ZVM_STATUS_INVALID_HANDLE, "runtime handle is invalid or stale");
     auto vm = find_vm(runtime, vm_handle);
@@ -194,6 +197,7 @@ zvm_status zvm_vm_stop(zvm_handle runtime_handle, zvm_handle vm_handle,
 
 zvm_status zvm_vm_get_state(zvm_handle runtime_handle, zvm_handle vm_handle,
                             zvm_vm_state* out_state, zvm_error_info* out_error) {
+    if (!valid_error_buffer(out_error)) return ZVM_STATUS_INVALID_ARGUMENT;
     if (out_state == nullptr) return fail(out_error, ZVM_STATUS_INVALID_ARGUMENT, "out_state is null");
     auto runtime = find_runtime(runtime_handle);
     if (!runtime) return fail(out_error, ZVM_STATUS_INVALID_HANDLE, "runtime handle is invalid or stale");
@@ -207,6 +211,7 @@ zvm_status zvm_vm_get_state(zvm_handle runtime_handle, zvm_handle vm_handle,
 
 zvm_status zvm_vm_destroy(zvm_handle runtime_handle, zvm_handle vm_handle,
                           zvm_error_info* out_error) {
+    if (!valid_error_buffer(out_error)) return ZVM_STATUS_INVALID_ARGUMENT;
     auto runtime = find_runtime(runtime_handle);
     if (!runtime) return fail(out_error, ZVM_STATUS_INVALID_HANDLE, "runtime handle is invalid or stale");
     std::shared_ptr<Vm> vm;
