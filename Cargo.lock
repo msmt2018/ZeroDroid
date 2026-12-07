@@ -18,6 +18,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "zerodroid-fastboot-core"
+version = "0.1.0"
+
+[[package]]
 name = "zerodroid-image-core"
 version = "0.1.0"
 
