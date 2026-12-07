@@ -40,16 +40,7 @@
 32. [VM、ROM、Guest Profile 与虚拟硬件数据结构规范](32-versioned-data-schemas-and-manifests.md)
 33. [Runtime 状态机、事件流与统一错误模型](33-runtime-state-events-and-error-model.md)
 34. [机器可读 Schema 与契约验证](34-machine-readable-schemas-and-validation.md)
-35. [Implementation foundation 与工具链基线](35-implementation-foundation-and-toolchain.md)
-36. [上游核心源码拉取与许可证治理](36-upstream-source-checkout-and-license-governance.md)
-37. [Android ARM64 宿主移植、硬件适配与上游源码改造](37-android-arm64-host-porting-and-adaptation.md)
-38. [Boot Material Set 与启动材料组合索引](38-boot-material-set-and-boot-chain-index.md)
-39. [FDT/DTB 结构索引与 DTBO Overlay 路由元数据](39-fdt-dtb-and-dtbo-overlay-index.md)
-40. [DTBO External/Local Fixup 只读计划](40-dtbo-external-local-fixup-plan.md)
-41. [DTBO Overlay 有界拥有树合并与 FDT v17 序列化](41-dtbo-overlay-merge-owned-tree.md)
-42. [Android AVF 技术基准、ZeroDroid 架构校准与完整开发路线](42-avf-reference-architecture-and-complete-development-roadmap.md)
-43. [Android Host 输入到 Guest VirtIO Input 架构](43-android-guest-input-and-virtio-input-architecture.md)
-44. [Android 应用层：Kotlin、Jetpack Compose 与原生 Material 3](44-android-app-kotlin-jetpack-compose-material3.md)
+35. [AEmulator 架构研究、兼容性借鉴与 ZeroDroid 原生虚拟化边界](35-aemulator-research-and-native-virtualization-boundaries.md)
 
 ## 设计基线
 
