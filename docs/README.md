@@ -1,6 +1,6 @@
-# ZeroVM 技术文档
+# ZeroDroid 技术文档
 
-本目录定义 ZeroVM 的产品目标、虚拟化概念、系统架构、宿主硬件探测、自适应资源管理、虚拟硬件、Guest Kernel、启动链、GSI 镜像、Vendor HAL、图形设备、设备桥接、安全隔离、VM 生命周期、兼容性和开发路线。
+本目录定义 ZeroDroid 的产品目标、虚拟化概念、系统架构、宿主硬件探测、自适应资源管理、虚拟硬件、Guest Kernel、启动链、GSI 镜像、Vendor HAL、图形设备、设备桥接、安全隔离、VM 生命周期、兼容性和开发路线。
 
 > 本文档描述目标设计，不代表仓库已经实现对应功能。实现状态以源码、自动化测试和目标真机验证为准。
 
@@ -44,11 +44,14 @@
 
 ## 设计基线
 
-- ZeroVM 目标是真正的系统级虚拟机：Guest 拥有独立 Kernel、地址空间、系统服务、虚拟设备和持久化数据。
+- ZeroDroid 目标是真正的系统级虚拟机：Guest 拥有独立 Kernel、地址空间、系统服务、虚拟设备和持久化数据。
 - GSI 是 Android 通用 System 镜像，不是完整虚拟设备镜像。运行 GSI 仍需匹配的 Guest Kernel、Vendor HAL、VINTF、启动配置和分区布局。
 - 宿主硬件配置必须按设备实际能力和实时资源状态计算，不使用适用于所有手机的固定 CPU/RAM/GPU 配置。
 - 虚拟硬件 ABI 尽量稳定；设备能力可以协商，资源预算可以动态变化，但不能破坏 Guest 已建立的设备契约。
-- 优先复用 AVF、KVM、crosvm、Linux VirtIO、AOSP 和 Cuttlefish 的成熟实现。
+- 优先使用 Android AVF 与 ARM64 KVM/pKVM 硬件虚拟化能力；VMM 与 VirtIO 设备模型必须直接运行在该硬件虚拟化路径上。crosvm 可作为 VMM 候选/代码参考，不是 Hypervisor。明确排除 QEMU、Android Emulator、Goldfish、AEMU 和 Cuttlefish 模拟器运行链。
 - 不将容器、chroot、proot 或普通应用进程隔离描述为完整 Android VM。
 - 不默认关闭 AVB 或 SELinux 来换取启动成功。
 - 所有能力必须区分设计目标、代码实现、构建通过、模拟环境验证和真机验证。
+49. [Native VM 核心与源码集成基础](49-native-vm-core-and-source-integration.md)
+50. [AEmulator 技术研究到 ZeroDroid 独立实现的映射](50-aemulator-independent-research-mapping.md)
+51. [Rust FFI 与 Android Native 核心集成](51-rust-ffi-and-android-native-integration.md)
