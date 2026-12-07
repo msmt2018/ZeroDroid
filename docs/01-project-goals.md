@@ -2,38 +2,38 @@
 
 ## 项目定位
 
-ZeroDroid 是面向 Android 5.0–17 固件的 Native ARM64 用户态兼容运行时。它读取 Android 固件镜像，识别其中的 ARM64 ELF 程序、共享库、init 服务和系统依赖，并在宿主 ARM64 CPU 上原生执行可兼容的用户态程序。
+ZeroDroid 是运行在 Android 宿主上的 ARM64 硬件虚拟化 Android VM。Guest 使用可复用的 Android Common Kernel / GKI 内核，并在其上启动 Android GSI。核心目标是在兼容矩阵允许的范围内，让同一套 Guest Kernel/虚拟设备平台运行不同 Android 版本的 System 镜像。
 
-当前执行路线不是完整 Guest Kernel 虚拟机：不启动固件内核，不通过 QEMU 模拟 CPU 或机器，也不将容器/chroot/proot 作为系统兼容性的替代品。核心架构以 [文档 36](36-native-arm64-firmware-compatibility-runtime.md) 为准。
+**GSI 与 GKI 不同：** GSI 是 Android Generic System Image，GKI 是 Generic Kernel Image。ZeroDroid 的 Guest Kernel 优先采用 ARM64 ACK/GKI；Guest System 使用 Android GSI；Guest Vendor 则由 ZeroDroid 的虚拟设备 HAL/VINTF 方案提供或适配。
+
+**禁止使用 QEMU 的任何模式或回退路径。** 使用真实硬件虚拟化能力和非 QEMU VMM/backend。候选后端需按宿主设备的 KVM/平台虚拟化接口、权限、EL2 能力和设备模型逐项验证。
 
 ## 核心目标
 
-- 导入 boot/vendor_boot/init_boot、super 和相关分区，解析 ramdisk、fstab、init rc、属性和服务声明。
-- 构建 AArch64 ELF inventory、动态依赖图和固件 ABI manifest。
-- 在宿主 ARM64 CPU 上原生执行受支持的固件 ELF 程序。
-- 为不同 Android release 建立独立 syscall、Bionic/linker、Binder、HAL 和 init service compatibility profile。
-- 通过用户态 Binder service broker、EGL/GLES bridge、audio HAL/policy adapter 映射到宿主可用能力。
-- 对固件服务生成声明式 Startup Plan，按依赖、权限、设备能力和资源约束编排启动。
-- 为每个固件实例提供独立文件视图、进程/FD/IPC 命名空间和数据目录；具体隔离强度以宿主 Android 权限为上限。
-- 对未实现或无权限的 syscall、service、HAL 和扩展显式报告 unsupported，不伪造成功。
+- 构建一套可复用的 ARM64 Guest Kernel（优先 ACK/GKI）和虚拟设备驱动配置。
+- 让同一个受支持的 Guest Kernel family 启动多个 Android GSI 版本；按官方 KMI/平台兼容矩阵验证，不宣称跨所有版本无条件兼容。
+- 提供稳定的 ARM64 虚拟 CPU、内存、块设备、网络、控制台、输入、图形和音频设备。
+- 导入并解析 GSI、boot、vendor_boot、init_boot、super、LP metadata、AVB 和相关分区。
+- 为每个 GSI 生成 Kernel/GSI/Vendor/VINTF compatibility report 和 Guest Boot Profile。
+- 提供 Guest Binder driver、servicemanager、HAL、Android Framework 和 System Server 的真实启动环境。
+- 为每个 VM 提供独立磁盘、userdata、密钥、设备身份、运行状态和资源预算。
+- 对后端、权限、内核、模块或 GSI 不兼容明确失败，不伪造启动成功。
 
-## 不属于当前路线的能力
+## Android 版本范围
 
-- 不启动 Guest Kernel，不提供独立虚拟硬件总线或完整硬件虚拟化 Guest。
-- **严禁使用 QEMU 的任何模式、版本、加速器或回退路径。**
-- 不将 AVF/crosvm/KVM 作为该用户态兼容运行时的执行后端。
-- 不执行未经审核的固件 init 脚本，不默认要求 root，不关闭 SELinux。
-- 不承诺任意 Android 固件都能完整启动；必须先通过固件、ABI、syscall 和服务依赖检查。
-- 不把 LD_PRELOAD 当作完整 syscall interception 机制。
+- Android 9–17：以 GSI/Treble + GKI/ACK 兼容路径为主，按 kernel release、KMI、VINTF、HAL、boot layout 建立矩阵。
+- Android 5.0–8.1：属于 legacy Android 路径，不能假定支持现代 GSI/GKI；若继续覆盖，需要独立 legacy kernel/system profile。
+- 同一 Kernel binary 是否可运行不同 GSI，取决于 AOSP 对应 Kernel release 的支持范围及 ZeroDroid 虚拟 Vendor 实现，并非仅凭“GSI”名称即可保证。
 
-## 产品边界与成功标准
+## 非目标与硬约束
 
-“运行固件”按可验证层次定义：
-1. **Import**：识别分区、镜像、ramdisk、init 服务和 ELF 依赖。
-2. **Inspect**：完成 ABI、动态链接、符号、重定位和能力需求分析。
-3. **Execute**：在宿主 ARM64 CPU 上运行受限 ELF 程序，syscall 经过兼容引擎。
-4. **Service**：Binder broker 能注册、发现和路由目标服务。
-5. **Bridge**：目标 GLES/EGL 与 audio 能力映射到宿主。
-6. **System profile**：目标固件的关键服务依赖链启动并通过健康检查。
+- 不使用 QEMU user-mode、system-mode、TCG、KVM accelerator 或任何 QEMU fallback。
+- 不把 proot/chroot/container 当作完整 Android VM。
+- 不把 GSI 当成完整 bootable device image。
+- 不直接把宿主手机的真实 Vendor 分区复制为通用 Guest Vendor。
+- 不默认关闭 SELinux/AVB 或要求 Root 作为唯一方案。
+- 不承诺任意 Android GSI 可启动；必须通过兼容检查和端到端测试。
 
-只有达到对应层级并有测试记录，才能标记该能力完成。不能把解析成功、单个 ELF 执行成功或 UI 显示成功描述为完整 Android 系统已运行。
+## 成功标准
+
+指定 Host + Backend + Guest Kernel + GSI + Guest Vendor Profile 组合必须完成：真实硬件虚拟化启动、Guest Kernel/init、Binder、HAL、Zygote、System Server、SurfaceFlinger、Launcher、应用安装运行、userdata 持久化、重启关机及 Host/Guest 隔离测试。另需证明同一 Guest Kernel family 能启动多个目标 Android GSI。
