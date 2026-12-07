@@ -175,3 +175,42 @@ Importer 只负责解析、验证、组合和生成启动配置，不执行厂�
 - Vendor boot partitions: <https://source.android.com/docs/core/architecture/partitions/vendor-boot-partitions>
 
 这些官方资料定义平台兼容边界；ZeroDroid 仍需通过自己的 Guest kernel、VMM、虚拟设备和真机矩阵验证。
+
+
+## 12. Guest Kernel 资源预算与 VM Admission Control
+
+Guest 资源预算必须包含 Kernel 本身。不能只估算 GSI Android userspace，也不能把“Guest RAM 设置为 4 GiB”理解为 4 GiB 全部可供 Android Framework 和应用使用。
+
+### 12.1 Guest RAM 内部预算
+
+按 Kernel build/config/module set/device topology 建立预算 profile，至少包括：
+
+- Kernel image 解压/映射后驻留成本、静态段和 early allocator。
+- Page tables、slab/slub、vmalloc、per-CPU、kernel stacks。
+- Built-in/loaded modules、驱动对象和 VirtIO 队列/缓冲。
+- Binder、网络、文件系统、块设备和中断路径的内核缓冲。
+- DTB、initramfs/ramdisk、bootconfig 及释放前的 boot peak。
+- CMA、DMA pool、GPU/显示共享内存和 DTB reserved-memory。
+- Kernel 可回收缓存与不可回收分配，分别建模。
+- Android userspace 最低需求、运行时 headroom 和应用负载余量。
+
+Guest Kernel memory 是 Guest RAM 内部消耗。Reserved-memory/CMA 要按实际 Guest 物理内存布局核算，避免既从可用页扣除又重复加总。initramfs 在 Guest Kernel 确认释放前必须计入启动峰值。
+
+### 12.2 Host 侧额外开销
+
+另行预算 VMM 进程 RSS、vCPU host thread、stage-2 page tables、VM metadata、共享内存、GPU/audio buffers、磁盘缓存和日志缓存。这些资源可能不出现在 Guest `/proc/meminfo`，但会消耗 Host RAM。Guest RAM backing 与 Host overhead 必须采用不重复计数的账本。
+
+### 12.3 Admission / runtime control
+
+- VM 创建前根据 Kernel profile + GSI/Vendor profile + device manifest 计算启动峰值与稳态预算。
+- 以 boot peak 做 admission control；Host 可用内存不足时拒绝启动或提示降低 Guest RAM/设备能力。
+- Kernel build、config、modules 或 VirtIO 设备拓扑改变时，旧预算 profile 失效并重新估算/测试。
+- Guest 启动后采集 `MemTotal`、`MemAvailable`、`Slab`、`KernelStack`、`PageTables`、`VmallocUsed`、CMA、PSI、vmstat 等可用指标；权限/接口不可用时标记 UNKNOWN。
+- Balloon/VirtIO-Mem 只能回收 Guest Kernel 和 Guest 明确可回收的页面；不得把 kernel pinned pages、CMA、DMA buffer 或设备映射当成普通可回收 RAM。
+- 每个 Kernel release 记录 boot peak、steady baseline、stress peak、测试方法和可信度；estimated 不得标记 validated。
+
+建议账本：
+`GuestRAM = KernelResident + KernelDynamic + BootPeakOverlap + Reserved/DeviceMemory + GuestUserspace + Headroom`
+`HostCost = GuestRAMBacking + VMM/Threads + Stage2PageTables + SharedBuffers + HostCaches`
+
+以上是分类账本；具体计算必须消除 initramfs/Kernel image、CMA/reserved-memory 等可能重叠的项目，不能机械求和。
