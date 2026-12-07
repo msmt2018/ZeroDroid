@@ -47,6 +47,9 @@
 39. [FDT/DTB 结构索引与 DTBO Overlay 路由元数据](39-fdt-dtb-and-dtbo-overlay-index.md)
 40. [DTBO External/Local Fixup 只读计划](40-dtbo-external-local-fixup-plan.md)
 41. [DTBO Overlay 有界拥有树合并与 FDT v17 序列化](41-dtbo-overlay-merge-owned-tree.md)
+42. [Android AVF 技术基准、ZeroDroid 架构校准与完整开发路线](42-avf-reference-architecture-and-complete-development-roadmap.md)
+43. [Android Host 输入到 Guest VirtIO Input 架构](43-android-guest-input-and-virtio-input-architecture.md)
+44. [Android 应用层：Kotlin、Jetpack Compose 与原生 Material 3](44-android-app-kotlin-jetpack-compose-material3.md)
 
 ## 设计基线
 
@@ -58,3 +61,6 @@
 - 不将容器、chroot、proot 或普通应用进程隔离描述为完整 Android VM。
 - 不默认关闭 AVB 或 SELinux 来换取启动成功。
 - 所有能力必须区分设计目标、代码实现、构建通过、模拟环境验证和真机验证。
+49. [Native VM 核心与源码集成基础](49-native-vm-core-and-source-integration.md)
+50. [AEmulator 技术研究到 ZeroDroid 独立实现的映射](50-aemulator-independent-research-mapping.md)
+51. [Rust FFI 与 Android Native 核心集成](51-rust-ffi-and-android-native-integration.md)
