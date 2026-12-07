@@ -1,9 +1,13 @@
 # ZeroDroid
 
-ZeroDroid 是面向 Android 5.0–17 固件的 **Native ARM64 用户态兼容运行时**。目标是在宿主 ARM64 CPU 上原生执行固件程序，并通过 syscall compatibility engine、Binder userspace broker、EGL/GLES graphics bridge、audio compatibility layer 和 firmware importer 适配不同 Android 版本。
+ZeroDroid 是面向 Android 宿主的 ARM64 硬件虚拟化 Android VM 项目。Guest 使用可复用的 Android Common Kernel / GKI 内核，并在其上启动不同版本的 Android GSI；在 Kernel/KMI、VINTF、Guest Vendor 和虚拟设备兼容矩阵允许的范围内，同一套 Guest Kernel 平台可以运行多个 Android System 镜像。
 
-**运行核心严禁使用 QEMU 的任何模式或回退路径。** 当前路线不启动固件 Guest Kernel；导入器解析 boot 镜像中的 ramdisk/init 配置并生成声明式服务启动计划。项目当前仍处于 Native Core 与镜像解析基础建设阶段，不能将设计目标视为已实现的固件运行能力。
+**严禁使用 QEMU 的任何模式或回退路径。** 项目采用非 QEMU 的硬件虚拟化 VMM/backend；具体 KVM/平台虚拟化能力必须按宿主设备、权限和系统接口验证。
+
+GSI 是 Generic System Image，GKI 是 Generic Kernel Image，两者不是同一个镜像。Android 9–17 以 GSI/Treble + GKI/ACK 路径为主；Android 5.0–8.1 需要独立 legacy 兼容方案，不能宣称一个现代 GKI 无条件覆盖全部版本。
+
+当前项目仍处于 Native Core、镜像解析和虚拟化基础建设阶段。设计目标不代表 Guest Kernel、VMM、GPU、音频或完整 Android GSI 已经在真机启动。
 
 ## Technical Documentation
 
-架构、固件导入、Android 版本兼容矩阵、系统调用引擎、Binder、图形/音频桥接、安全模型和开发路线见 [docs](docs/README.md)。当前执行架构以 [Native ARM64 firmware compatibility runtime](docs/36-native-arm64-firmware-compatibility-runtime.md) 为准；旧 Guest Kernel/Hypervisor 设计文档仅作为历史背景。
+架构、GKI/GSI 兼容矩阵、Guest Kernel、虚拟设备、镜像导入、Native Core、宿主能力门控和测试规范见 [docs](docs/README.md)。当前执行架构以 [通用 GKI Guest Kernel 与多版本 Android GSI 虚拟机](docs/36-native-arm64-firmware-compatibility-runtime.md) 为准。
