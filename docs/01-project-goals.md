@@ -2,55 +2,38 @@
 
 ## 项目定位
 
-ZeroVM 是面向 Android 宿主设备的完整 Android 系统虚拟机项目。目标是在支持的 Android 手机上创建隔离的 ARM64 Guest 设备，运行独立 Android Kernel 和完整 Android 用户空间，并允许导入符合兼容条件的 Android GSI。
+ZeroDroid 是面向 Android 5.0–17 固件的 Native ARM64 用户态兼容运行时。它读取 Android 固件镜像，识别其中的 ARM64 ELF 程序、共享库、init 服务和系统依赖，并在宿主 ARM64 CPU 上原生执行可兼容的用户态程序。
 
-ZeroVM 的产品对象是虚拟 Android 设备，不是 Android 应用容器，也不是把另一个系统的界面嵌入当前应用。
+当前执行路线不是完整 Guest Kernel 虚拟机：不启动固件内核，不通过 QEMU 模拟 CPU 或机器，也不将容器/chroot/proot 作为系统兼容性的替代品。核心架构以 [文档 36](36-native-arm64-firmware-compatibility-runtime.md) 为准。
 
 ## 核心目标
 
-- 运行独立 Guest Kernel、Android init、System Server、Framework 和应用进程。
-- 支持导入官方或第三方 GSI，并在兼容性检查通过后启动。
-- 提供一致、版本化的虚拟硬件 ABI。
-- 根据宿主设备实际能力生成虚拟硬件配置和资源预算。
-- 每台 VM 拥有独立系统盘、数据盘、密钥空间、设备身份和运行状态。
-- 提供创建、启动、运行、暂停、恢复、重启、关机、销毁等完整生命周期。
-- 提供图形显示、触控输入、网络和可选宿主设备桥接。
-- 对不支持的能力显式降级和诊断，不伪造成功状态。
+- 导入 boot/vendor_boot/init_boot、super 和相关分区，解析 ramdisk、fstab、init rc、属性和服务声明。
+- 构建 AArch64 ELF inventory、动态依赖图和固件 ABI manifest。
+- 在宿主 ARM64 CPU 上原生执行受支持的固件 ELF 程序。
+- 为不同 Android release 建立独立 syscall、Bionic/linker、Binder、HAL 和 init service compatibility profile。
+- 通过用户态 Binder service broker、EGL/GLES bridge、audio HAL/policy adapter 映射到宿主可用能力。
+- 对固件服务生成声明式 Startup Plan，按依赖、权限、设备能力和资源约束编排启动。
+- 为每个固件实例提供独立文件视图、进程/FD/IPC 命名空间和数据目录；具体隔离强度以宿主 Android 权限为上限。
+- 对未实现或无权限的 syscall、service、HAL 和扩展显式报告 unsupported，不伪造成功。
 
-## 真机体验的定义
+## 不属于当前路线的能力
 
-真机体验是产品体验目标，不意味着虚拟设备在物理硬件、TEE、基带、摄像头 ISP 或 GPU 驱动层面与任意真实手机完全等价。
+- 不启动 Guest Kernel，不提供独立虚拟硬件总线或完整硬件虚拟化 Guest。
+- **严禁使用 QEMU 的任何模式、版本、加速器或回退路径。**
+- 不将 AVF/crosvm/KVM 作为该用户态兼容运行时的执行后端。
+- 不执行未经审核的固件 init 脚本，不默认要求 root，不关闭 SELinux。
+- 不承诺任意 Android 固件都能完整启动；必须先通过固件、ABI、syscall 和服务依赖检查。
+- 不把 LD_PRELOAD 当作完整 syscall interception 机制。
 
-目标分层：
-1. 系统完整性：Guest 启动完整 Android Framework 和应用运行时。
-2. 设备一致性：Guest 看到稳定的虚拟设备拓扑和匹配 HAL。
-3. 交互完整性：显示、触控、键盘、网络和音频可用。
-4. 应用兼容性：普通 APK 在 Guest API、ABI 和权限范围内运行。
-5. 安全隔离：Guest 与 Host 的内存和执行环境隔离，桥接权限最小化。
-6. 性能适配：利用宿主资源，同时保护宿主系统稳定。
+## 产品边界与成功标准
 
-## 非目标
+“运行固件”按可验证层次定义：
+1. **Import**：识别分区、镜像、ramdisk、init 服务和 ELF 依赖。
+2. **Inspect**：完成 ABI、动态链接、符号、重定位和能力需求分析。
+3. **Execute**：在宿主 ARM64 CPU 上运行受限 ELF 程序，syscall 经过兼容引擎。
+4. **Service**：Binder broker 能注册、发现和路由目标服务。
+5. **Bridge**：目标 GLES/EGL 与 audio 能力映射到宿主。
+6. **System profile**：目标固件的关键服务依赖链启动并通过健康检查。
 
-- 不重新实现 Android Framework、ART、Package Manager 等完整 AOSP 组件。
-- 不自行开发 Hypervisor；优先使用设备提供的 AVF/KVM/pKVM。
-- 不承诺所有 Android 手机都能创建 VM。
-- 不承诺任意 GSI 可直接启动。
-- 不将宿主真实分区刷写作为 VM 刷机功能。
-- 不把 Root、Shizuku 或普通应用权限等同于 AVF 系统权限。
-- 不以关闭 SELinux、AVB 或绕过安全策略作为通用兼容方案。
-
-## 关键原则
-
-**宿主适配**：每台手机单独探测能力，按真实可用资源生成配置。
-
-**Guest 独立**：Guest Kernel、系统服务、Binder 域、数据目录和身份独立。
-
-**兼容性诚实**：GSI、Kernel、Vendor、VINTF、HAL 和虚拟硬件必须共同兼容。
-
-**后端解耦**：VM 管理、镜像、Guest Profile 不依赖某个特定 VMM。
-
-**可验证**：每项能力都有自动化测试和明确验收条件。
-
-## 成功标准
-
-指定 Host 和 Guest Profile 必须完成：创建真正的硬件虚拟化 Guest、独立 Kernel 启动、Android init/Zygote/System Server 正常、Launcher 显示并可交互、应用安装运行、userdata 持久化、正常重启关机、异常恢复，以及 Host/Guest 隔离测试。
+只有达到对应层级并有测试记录，才能标记该能力完成。不能把解析成功、单个 ELF 执行成功或 UI 显示成功描述为完整 Android 系统已运行。
