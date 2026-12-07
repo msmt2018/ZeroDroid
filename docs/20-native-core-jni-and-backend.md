@@ -29,7 +29,11 @@ Native Core 管理真实 ARM64 Guest VM 的创建、镜像、Guest Kernel 启动
 
 C++20 适合 Android NDK、JNI、KVM ioctl、设备模型和 Native Core 集成。Rust 适合复杂、不可信镜像解析、manifest/compatibility resolver，以及采用 Rust 构建的上游组件（例如 crosvm）。跨语言边界必须控制在稳定 C ABI，避免泄漏 STL/C++ 对象和 Rust trait object。
 
-## 4. Backend 接口
+- Native C ABI v1：Runtime opaque handle、状态码、错误结构、Host KVM 设备/API 探测。
+- JNI：仅提供 ABI 版本和 Host 能力结果转换；尚未暴露 VM 创建/启动接口。
+- Rust image core：checked range/alignment、输入/item/展开大小预算、Android sparse v1 结构索引与 CRC32 校验、Android boot image v3/v4 header/payload-range 索引，以及 Vendor Boot v3/v4 section/ramdisk-table/bootconfig 索引、Primary/Backup GPT Header 与 Partition Array CRC32、一致性校验、Protective MBR 校验及分区 GUID/重叠检查；Android liblp Geometry/Metadata v10.0-v10.2 SHA-256 校验、主备 metadata slot 读取、Partition/Extent/Group/BlockDevice 索引与映射边界检查。Boot signature 当前只索引范围，不代表完成密码学认证；Vendor Boot parser 不解释 DTB、board selection 或 bootconfig 语义。
+- C ABI header smoke test：使用 C 编译器编译公共头文件，并链接 C++ 实现。
+- 尚未实现：sparse 数据写出、Init Boot、LP metadata 写入/重建、OTA payload 应用、GPT 之外的 Protective MBR 扩展语义校验、VBMeta 完整解析、AVB 验证、KVM VM/vCPU/Stage-2/GIC/设备运行后端和 Guest 启动。
 
 Backend 接口应表达真实能力，而不是假定每种后端都支持所有功能。概念接口：
 
@@ -97,7 +101,7 @@ Kotlin 不直接接触 C++ 对象、STL 类型或裸指针。JNI 边界采用稳
 - Rust parser 使用 Cargo，并记录 target、依赖版本和许可证。
 - 记录 NDK、Clang、CMake、Rust、ABI、API level、上游 commit 和本地 patch。
 
-## 10. 测试
+## 11. 测试
 
 - Native 单元测试：状态机、错误映射、资源预算、镜像解析。
 - Fuzz：Boot Image、Sparse、LP metadata、GPT、VBMeta。
