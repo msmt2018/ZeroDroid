@@ -57,6 +57,8 @@
 49. [Guest Dynamic Partition 运行时映射](49-guest-dynamic-partition-runtime.md)
 50. [Guest Virtual Disk I/O Adapter](50-guest-virtual-disk-io-adapter.md)
 51. [Guest Sparse COW Storage Core](51-guest-sparse-cow-storage-core.md)
+52. [Guest Storage Journal and Recovery Codec](52-guest-storage-journal-and-recovery-codec.md)
+53. [Guest Storage Mutation Schema](53-guest-storage-mutation-schema.md)
 
 ## 设计基线
 
@@ -68,6 +70,3 @@
 - 不将容器、chroot、proot 或普通应用进程隔离描述为完整 Android VM。
 - 不默认关闭 AVB 或 SELinux 来换取启动成功。
 - 所有能力必须区分设计目标、代码实现、构建通过、模拟环境验证和真机验证。
-49. [Native VM 核心与源码集成基础](49-native-vm-core-and-source-integration.md)
-50. [AEmulator 技术研究到 ZeroDroid 独立实现的映射](50-aemulator-independent-research-mapping.md)
-51. [Rust FFI 与 Android Native 核心集成](51-rust-ffi-and-android-native-integration.md)
