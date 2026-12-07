@@ -1,0 +1,37 @@
+name: Native core contracts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "native-core/**"
+      - "rust/image-format/**"
+      - ".github/workflows/native-core.yml"
+  pull_request:
+    paths:
+      - "native-core/**"
+      - "rust/image-format/**"
+      - ".github/workflows/native-core.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  cpp-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure CMake
+        run: cmake -S native-core -B build/native-core -DZEROVM_BUILD_TESTS=ON
+      - name: Build Native Core
+        run: cmake --build build/native-core --parallel
+      - name: Run Native Core contract tests
+        run: ctest --test-dir build/native-core --output-on-failure
+
+  rust-image-format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test bounded image parsers
+        run: cargo test --manifest-path rust/image-format/Cargo.toml

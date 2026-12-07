@@ -66,3 +66,14 @@ Camera、Microphone、Location、Sensors、USB、Clipboard 和 Network 都有独
 ## 10. 安全测试
 
 测试越权设备访问、恶意镜像解析、Guest 输入畸形、共享内存越界、Bridge 断连、权限撤销、日志泄密、快照篡改、磁盘路径穿越、Host 进程崩溃和多 VM 数据串扰。
+
+
+## 4.1 Guest Kernel 纳入资源预算
+
+Guest RAM 不能只为 Android userspace 分配预算。ResourcePlanner 必须读取选定 Guest Kernel profile 的静态和动态内存成本，并将其作为 VM 最低预算的一部分。
+
+Kernel 预算维度包括 kernel image/runtime、page tables、slab/slub、vmalloc、per-CPU、kernel stacks、模块代码/数据、驱动初始化峰值、Binder/network buffers、CMA、DMA pools、reserved-memory、initramfs/DTB/bootconfig 和可回收缓存。启动峰值与稳态占用分开建模。
+
+Guest Kernel 分配属于 Guest RAM 内部消耗；VMM RSS、vCPU host threads、stage-2 page tables、共享缓冲和 Host 文件页缓存属于额外 Host RAM 成本。预算引擎必须防止两者重复计数或遗漏。
+
+每个 Kernel build/profile 记录配置摘要、模块集合、设备拓扑、启动峰值、稳态基线、压力测试峰值和数据可信度。没有实测值时使用保守估算并标记 estimated，不能显示为 validated。

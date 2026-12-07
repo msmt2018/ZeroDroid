@@ -1,52 +1,84 @@
 # 03. ZeroDroid 总体软件架构
 
+## 当前执行架构
+
+ZeroDroid 是 ARM64 硬件虚拟化 Android Guest VM。Guest 内运行 ACK/GKI Kernel、Android init、Binder、HAL、Framework 和 System Server。通过替换 Guest System 分区，可在同一个兼容的 Guest Kernel family 上运行多个 Android GSI。
+
+**不使用 QEMU 的任何模式或回退路径。** Guest CPU 必须通过真实硬件虚拟化执行；VMM/backend 采用非 QEMU 实现，候选 KVM+crosvm 或平台虚拟化服务必须经过宿主权限和设备验证。
+
+```text
+Android Host App / Foreground Service
+              |
+           JNI / C ABI
+              |
+        ZeroDroid Native Core
+         |       |        |
+      VM Core  Image   Capability
+               Engine    Gate
+         |       |        |
+         |       +-- Rust parsers
+         |            boot / sparse / super / AVB
+         |            GSI / VINTF / Guest Profile
+         |
+     Non-QEMU VMM Backend
+      KVM / platform VM service
+              |
+       ARM64 Guest Virtual Machine
+              |
+       Reusable ACK / GKI Kernel
+              |
+      Guest Virtual Device Drivers
+              |
+       Guest Android Userspace
+      init / Binder / HAL / Framework
+              |
+      GSI system + system_ext + product
+              |
+       Guest Vendor / VINTF Profile
+
+Host Device Bridges: display / input / GPU / audio / network / storage
+```
+
 ## 分层
 
-1. Android Application：VM 管理、镜像导入、显示容器、输入、日志和设置。
-2. Application Service Layer：前台服务、权限管理、持久化任务、通知和 UI 生命周期解耦。
-3. JNI / Native Runtime：Kotlin 与 Native Core 的稳定边界，提供句柄、事件和错误码。
-4. VM Core：VM 配置、状态机、生命周期编排、资源协调和诊断。
-5. Hardware Virtualization Backend：AVF Backend，或具备系统级授权的 ARM64 KVM/pKVM Backend；VMM 运行在硬件虚拟化之上。
-6. Virtual Hardware Platform：CPU、RAM、Block、Net、Vsock、GPU、Input、Audio 等设备模型。
-7. Guest Platform：Kernel、DTB、Boot、Vendor HAL、VINTF、SELinux。
-8. Image & Storage Engine：镜像解析、分区布局、虚拟磁盘、快照和刷写。
-9. Host Device Bridge：经过权限控制的网络、音频、相机、传感器等桥接。
+1. Android Application：VM 创建、GSI 导入、运行显示、输入、日志和设置。
+2. Application Service Layer：前台服务、权限、持久化任务、通知和 UI 生命周期解耦。
+3. JNI / C ABI：稳定的 VM、镜像、能力查询、事件和错误边界。
+4. VM Core（C++）：VM 状态机、资源管理、启动编排、设备拓扑和生命周期。
+5. Backend Adapter：统一非 QEMU 虚拟化接口；根据实际平台选择 KVM/VMM 或系统虚拟化服务。
+6. Guest Kernel：ARM64 ACK/GKI，包含所需 VirtIO/虚拟设备驱动与 Android 配置。
+7. Guest Platform：init、SELinux、Binder、VINTF、HAL、Framework、System Server。
+8. Image & Storage Engine（Rust/C++）：boot、vendor_boot、init_boot、sparse、super/LP、AVB、GSI 分区与 userdata。
+9. Host/Guest Bridge：vsock/共享内存/虚拟设备通道及受控 GPU、音频、输入、网络桥接。
+10. Compatibility Matrix：Guest Kernel release、KMI、Android GSI release、VINTF、Vendor HAL 和设备能力的匹配规则。
 
-安全、日志、监控、兼容性和测试横切所有层。
+## 多版本 GSI 机制
+
+- Guest Kernel 与 GSI System 分区独立版本化。
+- 每个 Guest Kernel release 记录 kernel version、Android ACK branch、KMI、config、modules、toolchain 和虚拟设备 ABI。
+- 每个 GSI manifest 记录 Android release/API、VNDK/VINTF、分区布局、所需 kernel features 和启动参数。
+- Compatibility Resolver 在 VM 创建前匹配 Kernel/GSI/Vendor profile。
+- 只有在 AOSP 支持矩阵覆盖且 ZeroDroid 自动化/真机测试通过时，才标记组合兼容。
+- Kernel family 不兼容时选择另一受支持 Guest Kernel profile；不能强行用一个 kernel binary 覆盖所有版本。
 
 ## 模块边界
 
-- UI 不直接操作 VMM 或设备节点。
-- JNI 不承担长期 VM 状态的唯一存储。
-- VM Core 不依赖 Activity 实例。
-- Image Engine 不依赖某个 VMM。
-- Guest Profile 描述设备和系统要求，不执行宿主特权操作。
-- Backend 负责把统一 VM 配置转换为 AVF 或直接 KVM/VMM 配置；不得包含 QEMU/TCG CPU 模拟路径。
-- Device Bridge 不允许 Guest 获得任意 Host 文件或设备访问。
+- UI 不直接操作 VMM、KVM fd 或设备节点。
+- JNI 不持有长期 VM 状态的唯一副本。
+- Image Engine 不执行导入镜像中的任意脚本。
+- Backend 只负责 VM/vCPU/memory/interrupt/device transport 生命周期，不解析 Android GSI 兼容语义。
+- Guest Binder 与 Host Binder 域隔离；跨边界调用必须经过受控 bridge。
+- Guest HAL 只报告实际由虚拟设备提供的能力。
+- 所有权限和能力必须区分 detected、available、authorized、implemented、validated。
 
-## 核心接口能力
+## 生命周期与状态
 
-统一后端接口至少覆盖 capability discovery、create、start、pause/resume（若支持）、shutdown、forceStop、reboot、destroy、state query、console/event stream、metrics 和 snapshot（仅在后端明确支持时）。
+实例状态建议：IMPORTED → VALIDATED → PREPARED → STARTING → RUNNING → STOPPING → STOPPED/FAILED。事件包括 kernel boot、first-stage mount、init、servicemanager、zygote、system_server、surfaceflinger、launcher、设备桥状态和错误原因。
 
-接口返回结构化错误，包括错误域、错误码、可恢复性、用户提示和诊断上下文。不能用布尔值掩盖权限错误、资源不足、镜像错误和后端不支持等原因。
+## 明确禁止
 
-## VM Handle 与并发
-
-每台 VM 使用独立稳定 VM ID 和 Native Handle。Handle 必须防止悬空引用、重复释放和跨 VM 混用。JNI 回调不能在持有 Native 内部锁时直接调用任意 UI 代码。
-
-事件建议包括 VM_STATE_CHANGED、BOOT_PROGRESS、CONSOLE_OUTPUT、DEVICE_EVENT、RESOURCE_PRESSURE、GUEST_HEALTH、ERROR 和 EXITED。事件带 VM ID、单调递增序号、时间戳和结构化 payload。
-
-## 配置模型
-
-配置至少分为 HostCapabilitySnapshot、VirtualHardwareProfile、ResourceBudget、GuestBootProfile、GuestSystemProfile、StorageLayout、SecurityProfile 和 BackendConfig。每份配置包含 schema_version、校验规则和迁移策略。
-
-## 持久化与运行态
-
-持久化配置与瞬时运行态分开保存。App 被系统回收或 Activity 重建时，管理服务应重新查询真实后端状态并恢复 UI 展示，不能根据旧数据库状态假设 VM 仍在运行。
-
-## 可观测性
-
-每个模块输出结构化日志、指标和诊断事件。日志区分 Host、VM、Guest、Backend 和 Bridge，并避免记录密钥、认证数据或敏感内容。
-## 执行路径约束
-
-ZeroDroid 的生产 Guest 执行路径必须是 ARM64 硬件辅助虚拟化：Host Android → AVF/授权 KVM → VMM → vCPU/Guest memory/virtual interrupt controller/VirtIO → Guest ARM64 Kernel → Android init/framework。VMM 可以复用或借鉴 crosvm，但必须保留 ZeroDroid 自己的 Backend、设备 ABI、Guest Boot Orchestrator 和能力门控。QEMU、Android Emulator、Goldfish、AEMU、Cuttlefish 镜像启动不属于该路径，不能作为 fallback。
+- QEMU user-mode/system-mode/TCG/KVM accelerator 及任何 fallback。
+- 通过宿主 syscall hook 模拟 Guest Kernel。
+- 把 GSI 当作包含 kernel、vendor 和完整设备启动链的全量固件。
+- 把单一 GKI 描述为对 Android 5.0–17 无条件兼容。
+- 在后端未启动真实 Guest Kernel 时报告 VM RUNNING。

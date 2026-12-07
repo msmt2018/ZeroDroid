@@ -50,3 +50,15 @@ VMM 可以直接加载 Kernel、DTB 和 Ramdisk，因此 ZeroDroid 不必模拟�
 ## 启动失败分类
 
 至少区分后端创建失败、Kernel 未启动、DTB 不匹配、驱动缺失、initramfs 错误、fstab 错误、分区挂载失败、AVB 验证失败、SELinux 拒绝、VINTF 不兼容、HAL 启动失败、Zygote/System Server 崩溃和图形服务失败。
+
+## Guest Kernel 启动内存预算
+
+Boot Orchestrator 必须为 Guest Kernel 建立独立的 boot-time memory estimate，并将其合并进 VM Guest RAM 预算。至少纳入：
+
+- Kernel image 解压/映射、early page tables、memblock allocations 和启动阶段临时缓冲。
+- DTB、initramfs/ramdisk、bootconfig、内核命令行及解包/展开峰值。
+- Kernel static memory、per-CPU area、kernel stacks、驱动初始化分配和模块加载峰值。
+- CMA、DMA coherent pool、VirtIO/GPU 共享缓冲、reserved-memory 与设备树保留区。
+- first-stage init 挂载分区前后的内存峰值，以及 initramfs 被释放前的重叠占用。
+
+预算必须区分 Guest 物理 RAM、Guest 可分配页、Kernel reserved/CMA 和 Host VMM 开销。不能将 Host stage-2 page tables 或 VMM RSS 错算为 Guest 可见 RAM，也不能漏算其 Host RAM 成本。启动前按 peak budget 拒绝不满足的配置；Guest 启动后以实测数据校准 profile。

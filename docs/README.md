@@ -1,8 +1,8 @@
 # ZeroDroid 技术文档
 
-本目录定义 ZeroDroid 的产品目标、虚拟化概念、系统架构、宿主硬件探测、自适应资源管理、虚拟硬件、Guest Kernel、启动链、GSI 镜像、Vendor HAL、图形设备、设备桥接、安全隔离、VM 生命周期、兼容性和开发路线。
+本目录定义 ZeroDroid 的 ARM64 Guest VM、通用 ACK/GKI Kernel、多版本 Android GSI、虚拟设备、固件导入、Host/Guest 桥接、安全隔离和开发路线。
 
-> 本文档描述目标设计，不代表仓库已经实现对应功能。实现状态以源码、自动化测试和目标真机验证为准。
+> 当前路线为非 QEMU 的硬件虚拟化 Android Guest VM。Guest 运行 ACK/GKI Kernel 和 Android GSI。设计文档不代表功能已经实现；以源码、CI 和目标真机测试为准。
 
 ## 文档索引
 
@@ -27,11 +27,11 @@
 19. [Android App、应用框架与 Runtime](19-android-app-framework-and-runtime.md)
 20. [Native Core、JNI 与虚拟化 Backend](20-native-core-jni-and-backend.md)
 21. [镜像仓库、分区引擎与 Guest Profile](21-image-storage-and-guest-profile-framework.md)
-22. [虚拟硬件与设备模型框架](22-virtual-hardware-and-device-frameworks.md)
+22. [虚拟硬件与设备模型](22-virtual-hardware-and-device-frameworks.md)
 23. [Guest Platform：Kernel、HAL、Framework 与图形](23-guest-platform-kernel-hal-graphics.md)
 24. [安全、资源管理与 Host/Guest 桥接](24-security-resource-and-device-bridge-framework.md)
 25. [构建、CI、测试与可观测性](25-build-ci-testing-observability.md)
-26. [ROM 家族兼容性与全品类 ROM 适配架构](26-rom-family-compatibility-architecture.md)
+26. [ROM 家族兼容性架构](26-rom-family-compatibility-architecture.md)
 27. [虚拟手机硬件模型、固件材料与完整启动链](27-physical-device-model-firmware-and-boot-chain.md)
 28. [厂商扩展、专有 HAL 与系统服务适配框架](28-vendor-extension-and-proprietary-service-adaptation.md)
 29. [ROM 导入、OTA 解析与分区转换流水线](29-rom-ingestion-ota-and-partition-transformation.md)
@@ -40,18 +40,14 @@
 32. [VM、ROM、Guest Profile 与虚拟硬件数据结构规范](32-versioned-data-schemas-and-manifests.md)
 33. [Runtime 状态机、事件流与统一错误模型](33-runtime-state-events-and-error-model.md)
 34. [机器可读 Schema 与契约验证](34-machine-readable-schemas-and-validation.md)
-35. [AEmulator 架构研究、兼容性借鉴与 ZeroDroid 原生虚拟化边界](35-aemulator-research-and-native-virtualization-boundaries.md)
+35. [Native Core 首轮源码实现与依赖接入状态](35-native-core-implementation.md)
+36. [通用 GKI Guest Kernel 与多版本 Android GSI 虚拟机](36-native-arm64-firmware-compatibility-runtime.md)
 
-## 设计基线
+## 当前设计基线
 
-- ZeroDroid 目标是真正的系统级虚拟机：Guest 拥有独立 Kernel、地址空间、系统服务、虚拟设备和持久化数据。
-- GSI 是 Android 通用 System 镜像，不是完整虚拟设备镜像。运行 GSI 仍需匹配的 Guest Kernel、Vendor HAL、VINTF、启动配置和分区布局。
-- 宿主硬件配置必须按设备实际能力和实时资源状态计算，不使用适用于所有手机的固定 CPU/RAM/GPU 配置。
-- 虚拟硬件 ABI 尽量稳定；设备能力可以协商，资源预算可以动态变化，但不能破坏 Guest 已建立的设备契约。
-- 优先使用 Android AVF 与 ARM64 KVM/pKVM 硬件虚拟化能力；VMM 与 VirtIO 设备模型必须直接运行在该硬件虚拟化路径上。crosvm 可作为 VMM 候选/代码参考，不是 Hypervisor。明确排除 QEMU、Android Emulator、Goldfish、AEMU 和 Cuttlefish 模拟器运行链。
-- 不将容器、chroot、proot 或普通应用进程隔离描述为完整 Android VM。
-- 不默认关闭 AVB 或 SELinux 来换取启动成功。
-- 所有能力必须区分设计目标、代码实现、构建通过、模拟环境验证和真机验证。
-49. [Native VM 核心与源码集成基础](49-native-vm-core-and-source-integration.md)
-50. [AEmulator 技术研究到 ZeroDroid 独立实现的映射](50-aemulator-independent-research-mapping.md)
-51. [Rust FFI 与 Android Native 核心集成](51-rust-ffi-and-android-native-integration.md)
+- Guest Kernel 使用 ARM64 ACK/GKI，Guest System 使用 Android GSI，Guest Vendor/HAL 与虚拟设备匹配。
+- 同一 Guest Kernel family 可以运行多个受支持 Android GSI，兼容性由官方 KMI/平台矩阵及 ZeroDroid 测试共同决定。
+- Android 9–17 优先 GSI/Treble/GKI；Android 5.0–8.1 需独立 legacy 路径。
+- **禁止使用 QEMU 的任何模式或回退路径。**
+- Backend 必须是真实硬件虚拟化且非 QEMU；无可用权限或接口时明确 UNSUPPORTED。
+- 区分设计目标、源码实现、CI 构建、模拟测试和真机验证。
