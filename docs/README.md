@@ -49,16 +49,8 @@
 41. [DTBO Overlay 有界拥有树合并与 FDT v17 序列化](41-dtbo-overlay-merge-owned-tree.md)
 42. [Android AVF 技术基准、ZeroDroid 架构校准与完整开发路线](42-avf-reference-architecture-and-complete-development-roadmap.md)
 43. [Android Host 输入到 Guest VirtIO Input 架构](43-android-guest-input-and-virtio-input-architecture.md)
-44. [Guest Display Frame Transport Contract](44-guest-display-frame-transport-contract.md)
-45. [Virtual Fastboot、Guest Bootloader 与虚拟分区刷写契约](45-virtual-fastboot-and-guest-flash-architecture.md)
-46. [Guest 虚拟分区存储与刷写事务核心](46-guest-partition-store-and-flash-transaction-core.md)
-47. [Guest 虚拟块设备核心契约](47-guest-virtual-block-device-core.md)
-48. [Guest GPT 磁盘布局与分区地址映射](48-guest-gpt-disk-layout-runtime.md)
-49. [Guest Dynamic Partition 运行时映射](49-guest-dynamic-partition-runtime.md)
-50. [Guest Virtual Disk I/O Adapter](50-guest-virtual-disk-io-adapter.md)
-51. [Guest Sparse COW Storage Core](51-guest-sparse-cow-storage-core.md)
-52. [Guest Storage Journal and Recovery Codec](52-guest-storage-journal-and-recovery-codec.md)
-53. [Guest Storage Mutation Schema](53-guest-storage-mutation-schema.md)
+44. [Android 应用层：Kotlin、Jetpack Compose 与原生 Material 3](44-android-app-kotlin-jetpack-compose-material3.md)
+45. [独立图形核心与画面质量规范](45-independent-graphics-core-and-image-quality-contract.md)
 
 ## 设计基线
 
@@ -69,4 +61,6 @@
 - 优先使用 Android AVF 与 ARM64 KVM/pKVM 硬件虚拟化能力；VMM 与 VirtIO 设备模型必须直接运行在该硬件虚拟化路径上。crosvm 可作为 VMM 候选/代码参考，不是 Hypervisor。明确排除 QEMU、Android Emulator、Goldfish、AEMU 和 Cuttlefish 模拟器运行链。
 - 不将容器、chroot、proot 或普通应用进程隔离描述为完整 Android VM。
 - 不默认关闭 AVB 或 SELinux 来换取启动成功。
+- Android 应用层统一使用 Kotlin、Jetpack Compose 和官方 Material 3。
+- 图形系统独立实现；默认优先原生分辨率与 1:1 像素映射，任何缩放/过滤必须显式协商，禁止隐式低分辨率放大。
 - 所有能力必须区分设计目标、代码实现、构建通过、模拟环境验证和真机验证。
