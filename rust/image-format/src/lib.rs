@@ -79,7 +79,7 @@ pub fn parse_sparse_header(input: &[u8]) -> Result<SparseHeader, ParseError> {
     {
         return Err(ParseError::InvalidChunkHeaderSize);
     }
-    if block_size < 4 || !block_size.is_power_of_two() {
+    if block_size < 4 || block_size % 4 != 0 {
         return Err(ParseError::InvalidBlockSize);
     }
     if total_blocks == 0 || total_chunks == 0 {
