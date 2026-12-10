@@ -3,20 +3,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PROFILE="${1:-android16-gki-6.12}"
+BRANCH="$(python3 "$ROOT/kernel/scripts/resolve-profile.py" "$PROFILE")"
 WORKSPACE="${ZERODROID_KERNEL_WORKSPACE:-$ROOT/kernel/work/$PROFILE}"
 OUT="${ZERODROID_KERNEL_OUT:-$ROOT/kernel/out/$PROFILE}"
 MANIFEST_URL="https://android.googlesource.com/kernel/manifest"
-
-case "$PROFILE" in
-  android15-gki-6.6) BRANCH="common-android15-6.6" ;;
-  android16-gki-6.12) BRANCH="common-android16-6.12" ;;
-  android17-gki-6.18) BRANCH="common-android17-6.18" ;;
-  *)
-    echo "ERROR: unsupported GKI profile: $PROFILE" >&2
-    echo "Supported: android15-gki-6.6, android16-gki-6.12, android17-gki-6.18" >&2
-    exit 2
-    ;;
-esac
 
 if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
   echo "ERROR: AOSP kernel hermetic build is currently provisioned for Linux x86_64 hosts." >&2
@@ -57,7 +47,7 @@ mkdir -p "$OUT"
 cp -a "$DIST/." "$OUT/"
 (
   cd "$OUT"
-  find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 
 echo "GKI distribution copied to: $OUT"

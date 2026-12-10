@@ -21,8 +21,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  profile-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout ZeroDroid
+        uses: actions/checkout@v4
+      - name: Validate GKI profile registry
+        run: python3 -m unittest discover -s kernel/tests -v
+
   build-gki:
-    # Full AOSP kernel builds are intentionally manual: large disk and CPU requirements.
+    needs: profile-contract
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
