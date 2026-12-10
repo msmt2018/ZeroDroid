@@ -45,7 +45,16 @@ dtc -I dts -O dtb -o /tmp/zerodroid-guest.dtb /tmp/zerodroid-guest.dts
 python3 kernel/scripts/validate-guest-dtb.py /tmp/zerodroid-guest.dtb
 ```
 
-The template fixes the initial MMIO map. The generator validates 1–64 vCPUs and 256 MiB–64 GiB page-aligned RAM; it does not yet consume the Rust VM spec directly. Production integration must derive these inputs from the validated machine spec and reject address-map overlap.
+The template fixes the initial MMIO map. The direct-argument generator validates 1–64 vCPUs and 256 MiB–64 GiB page-aligned RAM. The Rust `zerodroid-vm-spec-core` now exports its validated `GuestMachineSpec` as JSON; `generate-guest-dts-from-spec.py` consumes that export, checks the fixed RAM base and all memory-region ranges, and renders the DTS without separately re-entering CPU/RAM values:
+
+```bash
+# The Rust caller writes GuestMachineSpec::to_dts_spec_json() to machine-spec.json.
+python3 kernel/scripts/generate-guest-dts-from-spec.py \\
+  --machine-spec-json /path/to/machine-spec.json \\
+  --output /tmp/zerodroid-guest.dts
+```
+
+The JSON interchange contract is documented in `guest-machine-spec-json.md`. This is a build-tool handoff; Host VMM launch-time validation remains independently required.
 
 ## GKI configuration and modules
 

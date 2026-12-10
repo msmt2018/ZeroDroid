@@ -56,6 +56,31 @@ pub enum SpecError {
 }
 
 impl GuestMachineSpec {
+    /// Export the validated machine layout consumed by the Guest DTS generator.
+    ///
+    /// The output is JSON so the Python build tooling can consume it without
+    /// duplicating the VM-spec implementation or requiring a second parser crate.
+    /// Callers must still validate the returned layout against the selected
+    /// platform's fixed MMIO map before launching a backend.
+    pub fn to_dts_spec_json(&self) -> Result<String, SpecError> {
+        self.validate()?;
+        let regions = self.memory_regions.iter().map(|region| {
+            let kind = match region.kind {
+                MemoryRegionKind::Ram => "ram",
+                MemoryRegionKind::Reserved => "reserved",
+                MemoryRegionKind::Shared => "shared",
+            };
+            format!(
+                "{{\"guest_phys_addr\":{},\"size_bytes\":{},\"kind\":\"{}\"}}",
+                region.guest_phys_addr, region.size_bytes, kind
+            )
+        }).collect::<Vec<_>>().join(",");
+        Ok(format!(
+            "{{\"architecture\":\"aarch64\",\"vcpu_count\":{},\"memory_bytes\":{},\"page_size\":{},\"memory_regions\":[{}]}}",
+            self.vcpu_count, self.memory_bytes, self.page_size, regions
+        ))
+    }
+
     pub fn validate(&self) -> Result<(), SpecError> {
         if self.vcpu_count == 0 || self.vcpu_count > HARD_MAX_VCPUS {
             return Err(SpecError::InvalidVcpuCount);
@@ -142,6 +167,22 @@ mod tests {
     #[test]
     fn accepts_bounded_aligned_arm64_guest_layout() {
         assert_eq!(valid_spec().validate(), Ok(()));
+    }
+
+    #[test]
+    fn exports_validated_dts_spec_json() {
+        let json = valid_spec().to_dts_spec_json().unwrap();
+        assert!(json.contains("\"architecture\":\"aarch64\""));
+        assert!(json.contains("\"vcpu_count\":4"));
+        assert!(json.contains("\"guest_phys_addr\":1073741824"));
+        assert!(json.contains("\"kind\":\"ram\""));
+    }
+
+    #[test]
+    fn refuses_to_export_invalid_machine_spec() {
+        let mut spec = valid_spec();
+        spec.vcpu_count = 0;
+        assert_eq!(spec.to_dts_spec_json(), Err(SpecError::InvalidVcpuCount));
     }
 
     #[test]
