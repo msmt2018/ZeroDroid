@@ -67,13 +67,13 @@
         status = "okay";
     };
 
-    pci@3f000000 {
+    pci@30000000 {
         compatible = "pci-host-ecam-generic";
         device_type = "pci";
         #address-cells = <3>;
         #size-cells = <2>;
         #interrupt-cells = <1>;
-        reg = <0x0 0x3f000000 0x0 0x01000000>;
+        reg = <0x0 0x30000000 0x0 0x10000000>;
         bus-range = <0x0 0xff>;
         ranges = <0x02000000 0x0 0x10000000
                   0x0 0x10000000

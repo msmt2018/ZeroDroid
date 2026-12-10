@@ -24,7 +24,7 @@ REQUIRED_TEXT = (
 )
 REQUIRED_CELLS = (
     0x40000000, 0x08000000, 0x080A0000, 0x09000000,
-    0x3F000000, 0x10000000, 0x01000000, 0x00F60000,
+    0x30000000, 0x10000000, 0x01000000, 0x00F60000,
 )
 
 
@@ -51,8 +51,6 @@ def main() -> int:
         return 1
 
     source = result.stdout
-    # dtc serializes a string-list property as one quoted string with literal
-    # "\\0" separators. Split those entries before exact compatible matching.
     string_values = [
         item
         for quoted in re.findall(r'"([^"]*)"', source)
@@ -71,10 +69,21 @@ def main() -> int:
         if cell not in cells:
             errors.append(f"required address/size cell missing: 0x{cell:x}")
 
-    if not re.search(r"bus-range\s*=\s*<0x0+\s+0xff>", source):
-        errors.append("PCI bus-range must cover buses 0..255")
-    if "interrupt-map =" not in source:
-        errors.append("PCI INTx interrupt-map missing")
+    pci_node = re.search(r"pci@30000000\s*\{(?P<body>.*?)\n\s*\};", source, re.S)
+    if pci_node is None:
+        errors.append("PCI ECAM node pci@30000000 missing")
+    else:
+        pci_body = pci_node.group("body")
+        if not re.search(
+            r"reg\s*=\s*<0x0+\s+0x30000000\s+0x0+\s+0x10000000>",
+            pci_body,
+        ):
+            errors.append("PCI ECAM must map 256 MiB at 0x30000000 for buses 0..255")
+        if not re.search(r"bus-range\s*=\s*<0x0+\s+0xff>", pci_body):
+            errors.append("PCI bus-range must cover buses 0..255")
+        if "interrupt-map =" not in pci_body:
+            errors.append("PCI INTx interrupt-map missing")
+
     if "interrupt-parent =" not in source:
         errors.append("root interrupt-parent missing")
 
@@ -92,7 +101,7 @@ def main() -> int:
 
     print("Guest DTB contract: PASSED")
     print(f" - DTB: {args.dtb}")
-    print(" - four ARMv8 CPUs, RAM, PSCI/HVC, GICv3, timer, PL011 and PCI ECAM")
+    print(" - four ARMv8 CPUs, RAM, PSCI/HVC, GICv3, timer, PL011 and 256 MiB PCI ECAM")
     return 0
 
 

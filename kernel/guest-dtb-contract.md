@@ -10,9 +10,11 @@ The initial machine description is a generic ARMv8 virtual platform for direct b
 | GIC Distributor | `0x08000000` | GICv3 |
 | GIC Redistributor | `0x080a0000` | GICv3, one region |
 | PL011 UART | `0x09000000` | 24 MHz, 115200 baud |
-| PCI ECAM | `0x3f000000`, 16 MiB | Generic ECAM host bridge |
+| PCI ECAM | `0x30000000`, 256 MiB | Generic ECAM host bridge, buses 0..255 |
 | PCI MMIO window | `0x10000000`, 256 MiB | PCI memory window |
 | vCPU topology | 4 ARMv8 CPUs | PSCI CPU enablement |
+
+The 256 MiB ECAM aperture provides 1 MiB per PCI bus for the complete 0..255 bus range. It occupies `0x30000000..0x40000000`, immediately below (and not overlapping) the default RAM region `0x40000000..0x80000000`. The PCI MMIO window occupies `0x10000000..0x20000000`.
 
 This is a fixed bring-up template, not a dynamic DTB generator. A production generator must derive RAM size, vCPU count and reserved regions from the validated VM spec and reject address-map overlap before boot.
 
