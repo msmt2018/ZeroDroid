@@ -48,9 +48,6 @@ pub fn probe_image_prefix(prefix: &[u8]) -> ImageProbe {
         if &magic == b"AVB0" {
             return ImageProbe::AvbVbmeta;
         }
-        if magic == 0x644d_5241u32.to_le_bytes() {
-            return ImageProbe::Arm64LinuxImage;
-        }
         if magic == 0xd00d_feed_u32.to_be_bytes() {
             return ImageProbe::FlattenedDeviceTree;
         }
@@ -60,6 +57,9 @@ pub fn probe_image_prefix(prefix: &[u8]) -> ImageProbe {
         if magic == [0x50, 0x4b, 0x03, 0x04] {
             return ImageProbe::ZipArchive;
         }
+    }
+    if prefix.len() >= 60 && prefix[56..60] == 0x644d_5241u32.to_le_bytes() {
+        return ImageProbe::Arm64LinuxImage;
     }
     ImageProbe::Unknown
 }
@@ -76,7 +76,9 @@ mod tests {
         assert_eq!(probe_image_prefix(b"AVB0"), ImageProbe::AvbVbmeta);
         assert_eq!(probe_image_prefix(b"CrAU"), ImageProbe::AndroidPayload);
         assert_eq!(probe_image_prefix(&[0x50, 0x4b, 0x03, 0x04]), ImageProbe::ZipArchive);
-        assert_eq!(probe_image_prefix(&0x644d_5241u32.to_le_bytes()), ImageProbe::Arm64LinuxImage);
+        let mut kernel = [0_u8; 64];
+        kernel[56..60].copy_from_slice(&0x644d_5241u32.to_le_bytes());
+        assert_eq!(probe_image_prefix(&kernel), ImageProbe::Arm64LinuxImage);
         assert_eq!(probe_image_prefix(&0xd00d_feed_u32.to_be_bytes()), ImageProbe::FlattenedDeviceTree);
     }
 
