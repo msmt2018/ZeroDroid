@@ -6,7 +6,7 @@ import org.junit.Test
 
 class GuestDeviceIdentityTest {
     @Test
-    fun acceptsLocallyAdministeredUnicastMacAndOptionalImei() {
+    fun acceptsLocallyAdministeredUnicastMacAndValidImei() {
         val identity = GuestDeviceIdentity(
             serialNumber = "zerodroid-guest-01",
             wifiMacAddress = "02:00:00:00:00:01",
@@ -16,17 +16,20 @@ class GuestDeviceIdentityTest {
     }
 
     @Test
+    fun acceptsLocallyAdministeredMacAddressesBeyondCommonPrefixes() {
+        listOf("06:00:00:00:00:02", "0A:00:00:00:00:03", "0E:00:00:00:00:04", "12:00:00:00:00:05")
+            .forEach { mac -> GuestDeviceIdentity("guest", mac) }
+    }
+
+    @Test
     fun acceptsIdentityWithoutTelephony() {
-        val identity = GuestDeviceIdentity(
-            serialNumber = "guest-02",
-            wifiMacAddress = "06:00:00:00:00:02"
-        )
+        val identity = GuestDeviceIdentity("guest-02", "06:00:00:00:00:02")
         assertFalse(identity.requestsTelephonyIdentity)
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsMulticastMac() {
-        GuestDeviceIdentity("guest", "01:00:00:00:00:01")
+        GuestDeviceIdentity("guest", "03:00:00:00:00:01")
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -37,6 +40,11 @@ class GuestDeviceIdentityTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsMalformedImei() {
         GuestDeviceIdentity("guest", "02:00:00:00:00:01", "12345")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsImeiWithInvalidLuhnCheckDigit() {
+        GuestDeviceIdentity("guest", "02:00:00:00:00:01", "490154203237519")
     }
 
     @Test(expected = IllegalArgumentException::class)
