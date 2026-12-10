@@ -37,11 +37,14 @@ jobs:
       - name: Validate kernel scripts, Guest contracts and ARM64 DTB
         run: |
           bash -n kernel/scripts/build-gki.sh
-          python3 -m py_compile kernel/scripts/resolve-profile.py kernel/scripts/validate-guest-kernel.py kernel/scripts/validate-guest-dtb.py
+          python3 -m py_compile kernel/scripts/resolve-profile.py kernel/scripts/validate-guest-kernel.py kernel/scripts/validate-guest-dtb.py kernel/scripts/generate-guest-dts.py
           python3 -m unittest discover -s kernel/tests -v
           mkdir -p "${{ runner.temp }}/zerodroid-dtb"
-          dtc -I dts -O dtb -o "${{ runner.temp }}/zerodroid-dtb/zerodroid-arm64-virt.dtb" kernel/dts/zerodroid-arm64-virt.dts
-          python3 kernel/scripts/validate-guest-dtb.py "${{ runner.temp }}/zerodroid-dtb/zerodroid-arm64-virt.dtb"
+          python3 kernel/scripts/generate-guest-dts.py --vcpu-count 4 --memory-bytes 1073741824 --output "${{ runner.temp }}/zerodroid-dtb/default.dts"
+          dtc -I dts -O dtb -o "${{ runner.temp }}/zerodroid-dtb/default.dtb" "${{ runner.temp }}/zerodroid-dtb/default.dts"
+          python3 kernel/scripts/validate-guest-dtb.py "${{ runner.temp }}/zerodroid-dtb/default.dtb"
+          python3 kernel/scripts/generate-guest-dts.py --vcpu-count 8 --memory-bytes 4294967296 --output "${{ runner.temp }}/zerodroid-dtb/expanded.dts"
+          dtc -I dts -O dtb -o "${{ runner.temp }}/zerodroid-dtb/expanded.dtb" "${{ runner.temp }}/zerodroid-dtb/expanded.dts"
 
   build-gki:
     if: github.event_name == 'workflow_dispatch'

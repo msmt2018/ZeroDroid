@@ -18,10 +18,12 @@
     cpus {
         #address-cells = <1>;
         #size-cells = <0>;
+        /* ZERODROID_CPU_NODES_BEGIN */
         cpu@0 { device_type = "cpu"; compatible = "arm,armv8"; reg = <0>; enable-method = "psci"; };
         cpu@1 { device_type = "cpu"; compatible = "arm,armv8"; reg = <1>; enable-method = "psci"; };
         cpu@2 { device_type = "cpu"; compatible = "arm,armv8"; reg = <2>; enable-method = "psci"; };
         cpu@3 { device_type = "cpu"; compatible = "arm,armv8"; reg = <3>; enable-method = "psci"; };
+        /* ZERODROID_CPU_NODES_END */
     };
 
     psci {

@@ -31,17 +31,21 @@ Expected distribution directory: `out/kernel_aarch64/dist/`. Actual artifacts ar
 ## Guest platform and virtual-device contracts
 
 - `guest-device-contract.json` and `guest-device-contract.md` define the first PCI + VirtIO device contract.
-- `dts/zerodroid-arm64-virt.dts` defines the initial fixed ARM64 Guest platform map: RAM, four CPUs, PSCI/HVC, GICv3, architected timer, PL011 and generic PCI ECAM.
+- `dts/zerodroid-arm64-virt.dts` defines the initial ARM64 Guest platform template: RAM, ARMv8 CPUs, PSCI/HVC, GICv3, architected timer, PL011 and generic PCI ECAM.
 - `guest-dtb-contract.md` records the device map, Host responsibilities and current limitations.
-
-Compile and audit the DTB:
+- `scripts/generate-guest-dts.py` renders CPU topology and RAM size from bounded inputs. Example:
 
 ```bash
-dtc -I dts -O dtb -o /tmp/zerodroid-arm64-virt.dtb kernel/dts/zerodroid-arm64-virt.dts
-python3 kernel/scripts/validate-guest-dtb.py /tmp/zerodroid-arm64-virt.dtb
+python3 kernel/scripts/generate-guest-dts.py \
+  --vcpu-count 8 \
+  --memory-bytes 4294967296 \
+  --output /tmp/zerodroid-guest.dts
+
+dtc -I dts -O dtb -o /tmp/zerodroid-guest.dtb /tmp/zerodroid-guest.dts
+python3 kernel/scripts/validate-guest-dtb.py /tmp/zerodroid-guest.dtb
 ```
 
-The DTB template is a four-vCPU/1-GiB bring-up fixture, not a dynamic production generator. Production must derive the memory node and CPU topology from the validated VM spec and reject RAM/MMIO overlaps. A successful DTC/DTB audit does not prove that the Host implements PSCI, GIC, PCI or VirtIO.
+The template fixes the initial MMIO map. The generator validates 1–64 vCPUs and 256 MiB–64 GiB page-aligned RAM; it does not yet consume the Rust VM spec directly. Production integration must derive these inputs from the validated machine spec and reject address-map overlap.
 
 ## GKI configuration and modules
 
