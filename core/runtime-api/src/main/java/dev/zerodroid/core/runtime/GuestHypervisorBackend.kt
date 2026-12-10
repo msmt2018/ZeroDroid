@@ -90,6 +90,11 @@ data class GuestBackendEvidence(
     }
 }
 
+data class GuestBackendCreatedSession(
+    val sessionId: GuestBackendSessionId,
+    val evidence: GuestBackendEvidence
+)
+
 /**
  * Each successful method must return backend-originated evidence for that exact phase.
  * A request being accepted is not proof that the VM advanced to the next phase.
@@ -97,7 +102,7 @@ data class GuestBackendEvidence(
 interface GuestHypervisorBackend {
     val backend: VirtualizationBackend
     suspend fun preflight(spec: VmSpec): ZeroDroidResult<GuestBackendEvidence>
-    suspend fun createVm(spec: VmSpec): ZeroDroidResult<GuestBackendEvidence>
+    suspend fun createVm(spec: VmSpec): ZeroDroidResult<GuestBackendCreatedSession>
     suspend fun mapGuestMemory(sessionId: GuestBackendSessionId, regions: List<GuestMemoryRegionSpec>): ZeroDroidResult<GuestBackendEvidence>
     suspend fun createVcpus(sessionId: GuestBackendSessionId, count: Int): ZeroDroidResult<GuestBackendEvidence>
     suspend fun configureInterruptController(sessionId: GuestBackendSessionId, spec: GuestInterruptControllerSpec): ZeroDroidResult<GuestBackendEvidence>
@@ -118,7 +123,7 @@ class UnsupportedGuestHypervisorBackend(
         ZeroDroidError(ErrorDomain.BACKEND, "GUEST_BACKEND_UNSUPPORTED", reason, retryable = false)
     )
     override suspend fun preflight(spec: VmSpec) = unsupported<GuestBackendEvidence>()
-    override suspend fun createVm(spec: VmSpec) = unsupported<GuestBackendEvidence>()
+    override suspend fun createVm(spec: VmSpec) = unsupported<GuestBackendCreatedSession>()
     override suspend fun mapGuestMemory(sessionId: GuestBackendSessionId, regions: List<GuestMemoryRegionSpec>) = unsupported<GuestBackendEvidence>()
     override suspend fun createVcpus(sessionId: GuestBackendSessionId, count: Int) = unsupported<GuestBackendEvidence>()
     override suspend fun configureInterruptController(sessionId: GuestBackendSessionId, spec: GuestInterruptControllerSpec) = unsupported<GuestBackendEvidence>()
