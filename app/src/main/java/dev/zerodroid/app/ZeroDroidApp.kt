@@ -1,0 +1,341 @@
+package dev.zerodroid.app
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.zerodroid.core.nativebridge.NativeRuntime
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+private enum class Tab(val title: String, val glyph: String) {
+    HOME("概览", "⌂"), SYSTEMS("系统", "▣"), IMPORT("导入", "⇧"), SETTINGS("设置", "⚙")
+}
+private enum class ImportKind(val title: String, val detail: String) {
+    ROM("ROM / GSI", "Android ROM、GSI、OTA ZIP、payload.bin、super.img"),
+    FIRMWARE("固件 / 分区", "boot、vendor_boot、init_boot、vbmeta、dtbo、super 等"),
+    KERNEL("Kernel / DTB", "Android GKI Image、Image.gz、DTB、DTBO、initramfs")
+}
+private data class Artifact(val name: String, val uri: Uri, val size: Long?, val kind: ImportKind)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ZeroDroidApp() {
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(Tab.HOME) }
+    var kind by remember { mutableStateOf(ImportKind.ROM) }
+    var configOpen by remember { mutableStateOf(false) }
+    var vmName by remember { mutableStateOf("Android VM") }
+    var profile by remember { mutableStateOf("Android 16 · GKI 6.12") }
+    var cpu by remember { mutableFloatStateOf(4f) }
+    var ram by remember { mutableFloatStateOf(4f) }
+    var dpi by remember { mutableFloatStateOf(420f) }
+    var imei by remember { mutableStateOf("") }
+    var serial by remember { mutableStateOf("") }
+    var mac by remember { mutableStateOf("02:00:00:00:00:01") }
+    var capability by remember { mutableStateOf("尚未检测宿主虚拟化能力") }
+    val artifacts = remember { mutableStateListOf<Artifact>() }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val (name, size) = documentInfo(context.contentResolver, uri)
+            artifacts.add(0, Artifact(name, uri, size, kind))
+            scope.launch { snackbar.showSnackbar("已登记 " + name + "；镜像解析尚未执行。") }
+        }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(if (configOpen) "虚拟机配置" else "ZeroDroid")
+                        Text(
+                            if (configOpen) "Guest 硬件与设备身份" else "ARM64 Android Virtualization",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (!configOpen) NavigationBar {
+                Tab.entries.forEach { item ->
+                    NavigationBarItem(
+                        selected = tab == item,
+                        onClick = { tab = item },
+                        icon = { Text(item.glyph, style = MaterialTheme.typography.titleLarge) },
+                        label = { Text(item.title) }
+                    )
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) }
+    ) { padding ->
+        if (configOpen) {
+            VmConfig(
+                Modifier.padding(padding), vmName, { vmName = it }, profile, { profile = it },
+                cpu, { cpu = it }, ram, { ram = it }, dpi, { dpi = it },
+                imei, { imei = it.filter(Char::isDigit).take(15) },
+                serial, { serial = it.take(64) }, mac, { mac = it.take(17) },
+                onBack = { configOpen = false },
+                onSave = { scope.launch { snackbar.showSnackbar("配置草稿已更新；尚未连接 VM 启动后端。") } }
+            )
+        } else when (tab) {
+            Tab.HOME -> Home(
+                Modifier.padding(padding), capability,
+                onProbe = {
+                    capability = runCatching { NativeRuntime.probeHostCapabilities().toString() }
+                        .getOrElse { "检测不可用: " + it.javaClass.simpleName + " " + it.message.orEmpty() }
+                },
+                onConfigure = { configOpen = true }, count = artifacts.size
+            )
+            Tab.SYSTEMS -> Systems(
+                Modifier.padding(padding), artifacts,
+                onImport = { tab = Tab.IMPORT }, onConfigure = { configOpen = true }
+            )
+            Tab.IMPORT -> ImportPage(
+                Modifier.padding(padding), kind, { kind = it }, artifacts,
+                onPick = { picker.launch(arrayOf("*/*")) }
+            )
+            Tab.SETTINGS -> SettingsPage(Modifier.padding(padding)) { configOpen = true }
+        }
+    }
+}
+
+private fun documentInfo(resolver: ContentResolver, uri: Uri): Pair<String, Long?> {
+    var name = uri.lastPathSegment?.substringAfterLast('/') ?: "Imported image"
+    var size: Long? = null
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst()) {
+            val n = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val s = it.getColumnIndex(OpenableColumns.SIZE)
+            if (n >= 0) name = it.getString(n) ?: name
+            if (s >= 0 && !it.isNull(s)) size = it.getLong(s)
+        }
+    }
+    return name to size
+}
+private fun bytes(value: Long?): String {
+    if (value == null) return "大小未知"
+    if (value < 1024) return value.toString() + " B"
+    val units = listOf("KiB", "MiB", "GiB", "TiB")
+    var amount = value.toDouble()
+    var unit = units[0]
+    for (candidate in units) {
+        amount /= 1024.0
+        unit = candidate
+        if (amount < 1024.0 || candidate == units.last()) break
+    }
+    return String.format(Locale.ROOT, "%.1f %s", amount, unit)
+}
+
+@Composable
+private fun Page(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp), content = content
+    )
+}
+@Composable
+private fun Heading(title: String, subtitle: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+@Composable
+private fun Home(modifier: Modifier, capability: String, onProbe: () -> Unit, onConfigure: () -> Unit, count: Int) {
+    Page(modifier) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("独立 Android Guest", style = MaterialTheme.typography.headlineSmall)
+                Text("Guest 运行真实 ARM64 Android Common Kernel / GKI，并通过硬件虚拟化执行；不使用 QEMU 或 syscall 兼容运行时。")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = {}, label = { Text("ARM64 Guest") })
+                    AssistChip(onClick = {}, label = { Text("GKI Kernel") })
+                }
+                Button(onClick = onConfigure, modifier = Modifier.fillMaxWidth()) { Text("配置虚拟机") }
+            }
+        }
+        Heading("宿主运行环境", "启动前必须验证 AVF 或受授权的 KVM/pKVM 后端")
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(capability)
+                OutlinedButton(onClick = onProbe, modifier = Modifier.fillMaxWidth()) { Text("检测宿主虚拟化能力") }
+                Text("若宿主不具备可用硬件虚拟化接口，完整 VM 必须标记 UNSUPPORTED；禁止 QEMU 回退。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Heading("工作区")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Metric("已安装系统", "0", Modifier.weight(1f))
+            Metric("导入队列", count.toString(), Modifier.weight(1f))
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Guest 启动状态", style = MaterialTheme.typography.titleMedium)
+                Text("尚未完成端到端启动验证", color = MaterialTheme.colorScheme.error)
+                LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth())
+                Text("当前应用先提供配置与导入界面。GKI 构建、虚拟设备模型、镜像安装和 Guest 首次启动仍需底层逐项接通。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+@Composable
+private fun Metric(label: String, value: String, modifier: Modifier) {
+    Card(modifier) { Column(Modifier.padding(16.dp)) {
+        Text(value, style = MaterialTheme.typography.headlineMedium)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } }
+}
+@Composable
+private fun Systems(modifier: Modifier, artifacts: List<Artifact>, onImport: () -> Unit, onConfigure: () -> Unit) {
+    Page(modifier) {
+        Heading("已安装的系统", "完成镜像解析、兼容性检查和部署的 Guest 系统会显示在这里")
+        Card {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("尚无已安装系统", style = MaterialTheme.typography.titleMedium)
+                Text("ROM 导入后还需解析 payload/OTA、LP 动态分区、AVB、文件系统和 Guest Kernel 兼容性，成功部署后才会出现在此列表。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("导入 ROM / GSI") }
+                OutlinedButton(onClick = onConfigure, modifier = Modifier.fillMaxWidth()) { Text("配置新虚拟机") }
+            }
+        }
+        if (artifacts.isNotEmpty()) {
+            Heading("待解析文件", "已登记不等于已解析或安装")
+            artifacts.forEach { ArtifactRow(it) }
+        }
+    }
+}
+@Composable
+private fun ImportPage(modifier: Modifier, kind: ImportKind, onKind: (ImportKind) -> Unit, artifacts: List<Artifact>, onPick: () -> Unit) {
+    Page(modifier) {
+        Heading("ROM 与固件导入", "使用系统文件选择器；不执行 ROM 内附带脚本")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ImportKind.entries.forEach {
+                FilterChip(selected = kind == it, onClick = { onKind(it) }, label = { Text(it.title) })
+            }
+        }
+        Card {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(kind.title, style = MaterialTheme.typography.titleLarge)
+                Text(kind.detail)
+                Button(onClick = onPick, modifier = Modifier.fillMaxWidth()) { Text("选择文件") }
+                Text("后续解析器将处理 ZIP/OTA/payload、sparse image、super/LP metadata、boot/vendor_boot/init_boot、vbmeta、DTB/DTBO 等格式。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Heading("导入队列", artifacts.size.toString() + " 个文件")
+        if (artifacts.isEmpty()) Text("尚未选择文件", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        artifacts.forEach { ArtifactRow(it) }
+    }
+}
+@Composable
+private fun ArtifactRow(item: Artifact) {
+    Card {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.kind.title + " · " + bytes(item.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("已登记 · 等待格式解析", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+        }
+    }
+}
+
+@Composable
+private fun VmConfig(
+    modifier: Modifier, name: String, onName: (String) -> Unit,
+    profile: String, onProfile: (String) -> Unit,
+    cpu: Float, onCpu: (Float) -> Unit, ram: Float, onRam: (Float) -> Unit,
+    dpi: Float, onDpi: (Float) -> Unit,
+    imei: String, onImei: (String) -> Unit, serial: String, onSerial: (String) -> Unit,
+    mac: String, onMac: (String) -> Unit, onBack: () -> Unit, onSave: () -> Unit
+) {
+    Page(modifier) {
+        OutlinedButton(onClick = onBack) { Text("返回") }
+        Heading("基本配置", "最终可用范围由宿主能力与 Guest profile 决定")
+        OutlinedTextField(name, onName, label = { Text("虚拟机名称") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Heading("Android Guest Profile")
+        listOf("Android 15 · GKI 6.6", "Android 16 · GKI 6.12", "Android 17 · GKI 6.18").forEach {
+            FilterChip(selected = profile == it, onClick = { onProfile(it) }, label = { Text(it) })
+        }
+        Text(profile, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider()
+        Heading("虚拟硬件")
+        ConfigSlider("vCPU", cpu, 1f..16f, onCpu, cpu.toInt().toString() + " 核")
+        ConfigSlider("Guest RAM", ram, 1f..16f, onRam, ram.toInt().toString() + " GiB")
+        ConfigSlider("显示密度", dpi, 120f..640f, onDpi, dpi.toInt().toString() + " dpi")
+        HorizontalDivider()
+        Heading("虚拟设备身份", "当前为配置意图；尚未接入 Guest telephony/HAL 时不会改变系统实际读数")
+        OutlinedTextField(imei, onImei, label = { Text("虚拟 IMEI（15 位数字）") }, supportingText = { Text("只有 Guest 基带/RIL 虚拟设备实现后才可能生效。") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(serial, onSerial, label = { Text("Guest 序列号") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(mac, onMac, label = { Text("虚拟 Wi-Fi MAC") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("保存配置草稿") }
+    }
+}
+@Composable
+private fun ConfigSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit, valueText: String) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.weight(1f))
+            Text(valueText, style = MaterialTheme.typography.labelLarge)
+        }
+        Slider(value = value, onValueChange = change, valueRange = range)
+    }
+}
+@Composable
+private fun SettingsPage(modifier: Modifier, onVmSettings: () -> Unit) {
+    Page(modifier) {
+        Heading("应用设置", "按功能域组织的 Material 3 设置")
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("虚拟机默认配置", style = MaterialTheme.typography.titleMedium)
+                Text("CPU、内存、Android profile、显示密度与虚拟设备身份")
+                OutlinedButton(onClick = onVmSettings, modifier = Modifier.fillMaxWidth()) { Text("打开虚拟机配置") }
+            }
+        }
+        ToggleSetting("共享剪贴板", "Guest / Host 剪贴板桥接", false)
+        ToggleSetting("虚拟网络", "VirtIO 网络与 NAT / 桥接策略", true)
+        ToggleSetting("快照与检查点", "保存 Guest 内存和设备状态", false)
+        ToggleSetting("启动时自动运行", "恢复上次虚拟机", false)
+        ToggleSetting("调试日志", "记录 VM、Guest Kernel 与 VirtIO 事件", true)
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("运行时边界", style = MaterialTheme.typography.titleMedium)
+                Text("这些开关目前是 UI 配置入口，尚未绑定运行时服务。硬件虚拟化不可用时必须报告 UNSUPPORTED，不得回退到 QEMU。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+@Composable
+private fun ToggleSetting(title: String, detail: String, initial: Boolean) {
+    var checked by remember { mutableStateOf(initial) }
+    Card {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = checked, onCheckedChange = { checked = it })
+        }
+    }
+}
