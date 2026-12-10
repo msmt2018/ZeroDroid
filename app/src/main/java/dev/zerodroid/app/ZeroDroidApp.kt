@@ -23,6 +23,7 @@ import dev.zerodroid.core.model.ImportArtifactId
 import dev.zerodroid.core.model.ImportKind as DomainImportKind
 import dev.zerodroid.core.model.ImportSource
 import dev.zerodroid.core.model.ImportStage
+import dev.zerodroid.core.model.VmState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,8 +31,20 @@ import java.util.Locale
 import java.util.UUID
 
 private enum class Tab(val title: String, val glyph: String) {
-    HOME("概览", "⌂"), SYSTEMS("系统", "▣"), IMPORT("导入", "⇧"), SETTINGS("设置", "⚙")
+    HOME("概览", "⌂"), VMS("虚拟机", "▣"), SYSTEMS("系统", "▤"),
+    IMPORT("导入", "⇧"), SETTINGS("设置", "⚙")
 }
+
+private data class VmUiModel(
+    val id: String,
+    val name: String,
+    val profile: String,
+    val vcpus: Int,
+    val memoryGiB: Int,
+    val densityDpi: Int,
+    val identity: GuestDeviceIdentity,
+    val state: VmState = VmState.CREATED
+)
 private enum class ImportKind(val title: String, val detail: String) {
     ROM("ROM / GSI", "Android ROM、GSI、OTA ZIP、payload.bin、super.img"),
     FIRMWARE("固件 / 分区", "boot、vendor_boot、init_boot、vbmeta、dtbo、super 等"),
@@ -57,6 +70,7 @@ fun ZeroDroidApp() {
     var mac by remember { mutableStateOf("02:00:00:00:00:01") }
     var capability by remember { mutableStateOf("尚未检测宿主虚拟化能力") }
     val artifacts = remember { mutableStateListOf<ImportArtifact>() }
+    val virtualMachines = remember { mutableStateListOf<VmUiModel>() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -121,7 +135,25 @@ fun ZeroDroidApp() {
                 imei, { imei = it.filter(Char::isDigit).take(15) },
                 serial, { serial = it.take(64) }, mac, { mac = it.take(17) },
                 onBack = { configOpen = false },
-                onSave = { identity -> scope.launch { snackbar.showSnackbar("配置草稿已校验；IMEI 请求: " + identity.requestsTelephonyIdentity + "。尚未连接 VM 启动后端。") } }
+                onSave = { identity ->
+                    virtualMachines.add(
+                        0,
+                        VmUiModel(
+                            id = UUID.randomUUID().toString(),
+                            name = vmName.trim(),
+                            profile = profile,
+                            vcpus = cpu.toInt(),
+                            memoryGiB = ram.toInt(),
+                            densityDpi = dpi.toInt(),
+                            identity = identity
+                        )
+                    )
+                    configOpen = false
+                    tab = Tab.VMS
+                    scope.launch {
+                        snackbar.showSnackbar("虚拟机配置已加入当前会话列表；尚未持久化或启动。")
+                    }
+                }
             )
         } else when (tab) {
             Tab.HOME -> Home(
@@ -149,6 +181,10 @@ fun ZeroDroidApp() {
                     }
                 },
                 onConfigure = { configOpen = true }, count = artifacts.size
+            )
+            Tab.VMS -> VirtualMachines(
+                Modifier.padding(padding), virtualMachines,
+                onCreate = { configOpen = true }
             )
             Tab.SYSTEMS -> Systems(
                 Modifier.padding(padding), artifacts,
@@ -249,6 +285,70 @@ private fun Metric(label: String, value: String, modifier: Modifier) {
     } }
 }
 @Composable
+private fun VirtualMachines(
+    modifier: Modifier,
+    machines: List<VmUiModel>,
+    onCreate: () -> Unit
+) {
+    Page(modifier) {
+        Heading("虚拟机", "管理 Guest 配置、运行状态与资源分配")
+        Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) {
+            Text("创建虚拟机")
+        }
+        if (machines.isEmpty()) {
+            Card {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("尚未创建虚拟机", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "通过创建向导选择 Android GKI profile、vCPU、内存和 Guest 设备身份。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = onCreate, modifier = Modifier.fillMaxWidth()) {
+                        Text("开始创建向导")
+                    }
+                }
+            }
+        }
+        machines.forEach { vm ->
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(vm.name, style = MaterialTheme.typography.titleMedium)
+                            Text(vm.profile, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        AssistChip(onClick = {}, label = { Text(vm.state.name) })
+                    }
+                    Text(
+                        "${vm.vcpus} vCPU · ${vm.memoryGiB} GiB RAM · ${vm.densityDpi} dpi",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        "Serial: ${vm.identity.serialNumber} · MAC: ${vm.identity.wifiMacAddress}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
+                            Text("启动")
+                        }
+                        OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
+                            Text("停止")
+                        }
+                    }
+                    Text(
+                        "运行控制暂不可用：尚未接通真实 AVF/KVM VM 创建、vCPU 运行与 Guest boot 后端。不会使用 QEMU 回退。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Systems(modifier: Modifier, artifacts: List<ImportArtifact>, onImport: () -> Unit, onConfigure: () -> Unit) {
     Page(modifier) {
         Heading("已安装的系统", "完成镜像解析、兼容性检查和部署的 Guest 系统会显示在这里")
@@ -331,48 +431,115 @@ private fun VmConfig(
     imei: String, onImei: (String) -> Unit, serial: String, onSerial: (String) -> Unit,
     mac: String, onMac: (String) -> Unit, onBack: () -> Unit, onSave: (GuestDeviceIdentity) -> Unit
 ) {
+    var step by remember { mutableIntStateOf(0) }
     var identityError by remember { mutableStateOf<String?>(null) }
     Page(modifier) {
-        OutlinedButton(onClick = onBack) { Text("返回") }
-        Heading("基本配置", "最终可用范围由宿主能力与 Guest profile 决定")
-        OutlinedTextField(name, onName, label = { Text("虚拟机名称") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Heading("Android Guest Profile")
-        listOf("Android 15 · GKI 6.6", "Android 16 · GKI 6.12", "Android 17 · GKI 6.18").forEach {
-            FilterChip(selected = profile == it, onClick = { onProfile(it) }, label = { Text(it) })
-        }
-        Text(profile, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider()
-        Heading("虚拟硬件")
-        ConfigSlider("vCPU", cpu, 1f..16f, onCpu, cpu.toInt().toString() + " 核")
-        ConfigSlider("Guest RAM", ram, 1f..16f, onRam, ram.toInt().toString() + " GiB")
-        ConfigSlider("显示密度", dpi, 120f..640f, onDpi, dpi.toInt().toString() + " dpi")
-        HorizontalDivider()
-        Heading("虚拟设备身份", "当前为配置意图；尚未接入 Guest telephony/HAL 时不会改变系统实际读数")
-        OutlinedTextField(imei, onImei, label = { Text("虚拟 IMEI（15 位数字）") }, supportingText = { Text("只有 Guest 基带/RIL 虚拟设备实现后才可能生效。") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(serial, onSerial, label = { Text("Guest 序列号") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(mac, onMac, label = { Text("虚拟 Wi-Fi MAC") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        identityError?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-        Button(
-            onClick = {
-                runCatching {
-                    GuestDeviceIdentity(
-                        serialNumber = serial.trim(),
-                        wifiMacAddress = mac.trim(),
-                        imei = imei.trim().ifBlank { null }
-                    )
-                }.onSuccess {
-                    identityError = null
-                    onSave(it)
-                }.onFailure {
-                    identityError = it.message ?: "虚拟设备身份配置无效"
-                }
-            },
+        OutlinedButton(onClick = onBack) { Text("退出创建向导") }
+        Heading("创建虚拟机 · ${step + 1}/3", when (step) {
+            0 -> "选择虚拟机名称与 Android Guest / GKI profile"
+            1 -> "分配 Guest vCPU、内存与显示参数"
+            else -> "配置 Guest 设备身份；实际效果取决于 Guest HAL 与设备模型"
+        })
+        LinearProgressIndicator(
+            progress = { (step + 1) / 3f },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("验证并保存配置草稿") }
+        )
+        when (step) {
+            0 -> {
+                Heading("基本信息")
+                OutlinedTextField(
+                    value = name, onValueChange = onName,
+                    label = { Text("虚拟机名称") }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Heading("Android Guest Profile")
+                listOf("Android 15 · GKI 6.6", "Android 16 · GKI 6.12", "Android 17 · GKI 6.18").forEach {
+                    FilterChip(selected = profile == it, onClick = { onProfile(it) }, label = { Text(it) })
+                }
+                Text(
+                    "Profile 选择不代表对应 GKI 已完成构建或当前宿主支持该 Guest。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            1 -> {
+                Heading("虚拟硬件资源")
+                ConfigSlider("vCPU", cpu, 1f..16f, onCpu, cpu.toInt().toString() + " 核")
+                ConfigSlider("Guest RAM", ram, 1f..16f, onRam, ram.toInt().toString() + " GiB")
+                ConfigSlider("显示密度", dpi, 120f..640f, onDpi, dpi.toInt().toString() + " dpi")
+                Text(
+                    "最终资源上限由 Host capability gate、Hypervisor 和 Guest machine profile 决定。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            else -> {
+                Heading("Guest 设备身份")
+                OutlinedTextField(
+                    value = serial, onValueChange = { onSerial(it.take(64)) },
+                    label = { Text("Guest 序列号") }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = mac, onValueChange = { onMac(it.take(17)) },
+                    label = { Text("虚拟 Wi-Fi MAC") }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = imei, onValueChange = { onImei(it.filter(Char::isDigit).take(15)) },
+                    label = { Text("虚拟 IMEI（可选，15 位）") },
+                    supportingText = { Text("包含 Luhn 校验；只有 Guest 基带/RIL 与虚拟设备实现后才可能生效。") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                identityError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "身份字段仅保存为 Guest 配置意图，不会修改宿主设备身份。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (step > 0) {
+                OutlinedButton(onClick = { step-- }, modifier = Modifier.weight(1f)) {
+                    Text("上一步")
+                }
+            } else {
+                OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
+                    Text("取消")
+                }
+            }
+            Button(
+                onClick = {
+                    if (step < 2) {
+                        step++
+                    } else {
+                        runCatching {
+                            require(name.isNotBlank()) { "虚拟机名称不能为空" }
+                            GuestDeviceIdentity(
+                                serialNumber = serial.trim(),
+                                wifiMacAddress = mac.trim(),
+                                imei = imei.trim().ifBlank { null }
+                            )
+                        }.onSuccess {
+                            identityError = null
+                            onSave(it)
+                        }.onFailure {
+                            identityError = it.message ?: "虚拟机配置无效"
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text(if (step == 2) "创建配置" else "继续") }
+        }
     }
 }
+
 @Composable
 private fun ConfigSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit, valueText: String) {
     Column {
