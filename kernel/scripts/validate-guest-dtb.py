@@ -43,7 +43,7 @@ def main() -> int:
 
     try:
         result = subprocess.run(
-            [executable, "-I", "dtb", "-O", "dts", str(args.dtb)],
+            [executable, "-I", "dtb", "-O", "dts", "-o", "-", str(args.dtb)],
             check=True, capture_output=True, text=True,
         )
     except subprocess.CalledProcessError as error:
@@ -81,6 +81,10 @@ def main() -> int:
         print("Guest DTB contract: FAILED")
         for error in errors:
             print(f" - {error}")
+        print("DTC decompiled output follows for diagnosis:")
+        print(source)
+        if result.stderr:
+            print("DTC stderr:", result.stderr, file=sys.stderr)
         return 1
 
     print("Guest DTB contract: PASSED")
