@@ -658,7 +658,6 @@ private fun ConfigSlider(label: String, value: Float, range: ClosedFloatingPoint
         Slider(value = value, onValueChange = change, valueRange = range)
     }
 }
-@Composable
 private enum class SettingsCategory(val title: String, val detail: String) {
     GENERAL("常规", "默认 Guest profile、启动行为与虚拟机默认配置"),
     CPU_MEMORY("处理器与内存", "vCPU 拓扑、RAM 分配与资源策略"),
