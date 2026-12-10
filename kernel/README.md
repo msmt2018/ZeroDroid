@@ -20,7 +20,7 @@ Prerequisites: Linux x86_64, git, repo, Python 3, Java (as required by branch to
 ./kernel/scripts/build-gki.sh android16-gki-6.12
 ```
 
-The script initializes/synchronizes the official AOSP kernel manifest and invokes the branch's Bazel distribution target:
+The script initializes/synchronizes the official AOSP kernel manifest from inside the isolated workspace and invokes the branch's Bazel distribution target:
 
 ```bash
 tools/bazel run //common:kernel_aarch64_dist
@@ -50,9 +50,9 @@ This audit is not yet automatically wired to the upstream Bazel output because t
 
 The initial contract does not enable or claim VirtIO network, GPU, input or audio. These require additional driver, device-model and Android userspace work.
 
-## Reproducibility
+## Reproducibility and provenance
 
-Profiles pin the manifest branch name, not a release commit. For reproducible release builds, record the resolved manifest revision and all repo project SHAs, toolchain revision, build config, build logs, and artifact SHA-256 values in a build provenance file. This foundation deliberately reports that the build is branch-based until immutable pins are committed.
+The build script exports a pinned repo manifest with resolved project revisions and captures the repo/Bazel versions, build log, host platform, manifest digest, and artifact-inventory digest in `build-provenance.json`. `SHA256SUMS` inventories the built distribution and build inputs captured alongside it. The manifest branch remains the selection mechanism, but each build now retains the exact synchronized source revisions.
 
 ## Non-goals
 

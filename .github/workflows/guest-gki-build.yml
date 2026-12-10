@@ -30,8 +30,11 @@ jobs:
     steps:
       - name: Checkout ZeroDroid
         uses: actions/checkout@v4
-      - name: Validate GKI profile and Guest device contracts
-        run: python3 -m unittest discover -s kernel/tests -v
+      - name: Validate kernel scripts and Guest contracts
+        run: |
+          bash -n kernel/scripts/build-gki.sh
+          python3 -m py_compile kernel/scripts/resolve-profile.py kernel/scripts/validate-guest-kernel.py
+          python3 -m unittest discover -s kernel/tests -v
 
   build-gki:
     if: github.event_name == 'workflow_dispatch'
