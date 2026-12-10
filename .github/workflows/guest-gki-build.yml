@@ -12,12 +12,16 @@ on:
           - android15-gki-6.6
           - android16-gki-6.12
           - android17-gki-6.18
+  pull_request:
+    paths:
+      - "kernel/**"
+      - ".github/workflows/guest-gki-build.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: guest-gki-${{ inputs.profile }}
+  group: guest-gki-${{ github.event.pull_request.number || inputs.profile || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -26,10 +30,11 @@ jobs:
     steps:
       - name: Checkout ZeroDroid
         uses: actions/checkout@v4
-      - name: Validate GKI profile registry
+      - name: Validate GKI profile and Guest device contracts
         run: python3 -m unittest discover -s kernel/tests -v
 
   build-gki:
+    if: github.event_name == 'workflow_dispatch'
     needs: profile-contract
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -40,7 +45,9 @@ jobs:
       - name: Install kernel build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y git curl python3 openjdk-17-jdk             build-essential bc bison flex libssl-dev libelf-dev             repo unzip zip
+          sudo apt-get install -y git curl python3 openjdk-17-jdk \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            repo unzip zip
 
       - name: Build ARM64 Guest GKI
         env:
