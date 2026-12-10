@@ -19,10 +19,10 @@ data class GuestDeviceIdentity(
             "wifiMacAddress must be a colon-separated six-byte MAC address"
         }
         val firstOctet = wifiMacAddress.substringBefore(':').toInt(16)
-        require(firstOctet and 0x01 == 0) {
+        require((firstOctet and 0x01) == 0) {
             "wifiMacAddress must be unicast"
         }
-        require(firstOctet and 0x02 != 0) {
+        require((firstOctet and 0x02) != 0) {
             "wifiMacAddress must be locally administered"
         }
         require(imei == null || isValidImei(imei)) {

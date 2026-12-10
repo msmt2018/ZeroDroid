@@ -318,7 +318,7 @@ private fun VirtualMachines(
                             Text(vm.profile, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        AssistChip(onClick = {}, label = { Text(vm.state.name) })
+                        Text(vm.state.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
                     }
                     Text(
                         "${vm.vcpus} vCPU · ${vm.memoryGiB} GiB RAM · ${vm.densityDpi} dpi",
