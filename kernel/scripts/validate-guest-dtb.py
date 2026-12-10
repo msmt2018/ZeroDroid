@@ -43,7 +43,7 @@ def main() -> int:
 
     try:
         result = subprocess.run(
-            [executable, "-I", "dtb", "-O", "dts", "-o", "-", str(args.dtb)],
+            [executable, "-I", "dtb", "-O", "dts", str(args.dtb)],
             check=True, capture_output=True, text=True,
         )
     except subprocess.CalledProcessError as error:
@@ -51,9 +51,16 @@ def main() -> int:
         return 1
 
     source = result.stdout
+    # dtc serializes a string-list property as one quoted string with literal
+    # "\\0" separators. Split those entries before exact compatible matching.
+    string_values = [
+        item
+        for quoted in re.findall(r'"([^"]*)"', source)
+        for item in quoted.split(r"\0")
+    ]
     errors = []
     for compatible in REQUIRED_COMPATIBLES:
-        if f'"{compatible}"' not in source:
+        if compatible not in string_values:
             errors.append(f"required compatible missing: {compatible}")
     for value in REQUIRED_TEXT:
         if value not in source:
@@ -72,19 +79,15 @@ def main() -> int:
         errors.append("root interrupt-parent missing")
 
     for compatible in ("arm,psci-1.0", "arm,gic-v3", "arm,armv8-timer", "pci-host-ecam-generic"):
-        if source.count(f'"{compatible}"') != 1:
+        if string_values.count(compatible) != 1:
             errors.append(f"expected exactly one {compatible} node")
-    if source.count('"arm,armv8"') != 4:
+    if string_values.count("arm,armv8") != 4:
         errors.append("expected exactly four ARMv8 CPU nodes")
 
     if errors:
         print("Guest DTB contract: FAILED")
         for error in errors:
             print(f" - {error}")
-        print("DTC decompiled output follows for diagnosis:")
-        print(source)
-        if result.stderr:
-            print("DTC stderr:", result.stderr, file=sys.stderr)
         return 1
 
     print("Guest DTB contract: PASSED")
