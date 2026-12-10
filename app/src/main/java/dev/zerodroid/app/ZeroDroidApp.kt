@@ -16,14 +16,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.zerodroid.core.nativebridge.NativeRuntime
+import dev.zerodroid.core.runtime.AndroidHostCapabilityDiscovery
 import dev.zerodroid.core.model.GuestDeviceIdentity
 import dev.zerodroid.core.model.ImportArtifact
 import dev.zerodroid.core.model.ImportArtifactId
 import dev.zerodroid.core.model.ImportKind as DomainImportKind
 import dev.zerodroid.core.model.ImportSource
 import dev.zerodroid.core.model.ImportStage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 
@@ -125,8 +127,26 @@ fun ZeroDroidApp() {
             Tab.HOME -> Home(
                 Modifier.padding(padding), capability,
                 onProbe = {
-                    capability = runCatching { NativeRuntime.probeHostCapabilities().toString() }
-                        .getOrElse { "检测不可用: " + it.javaClass.simpleName + " " + it.message.orEmpty() }
+                    scope.launch {
+                        capability = "正在检测 AVF / KVM 硬件虚拟化能力…"
+                        capability = runCatching {
+                            val report = withContext(Dispatchers.IO) {
+                                AndroidHostCapabilityDiscovery(context).discover("microdroid")
+                            }
+                            val backend = report.decision.selectedBackend?.name ?: "UNSUPPORTED"
+                            val details = report.decision.assessments.joinToString("\n") { assessment ->
+                                assessment.backend.name + ": " +
+                                    if (assessment.supported) "AVAILABLE" else
+                                        "UNAVAILABLE · " + assessment.blockers.joinToString(", ")
+                            }
+                            "宿主架构: " + report.evidence.architecture.name +
+                                "\n选定后端: " + backend + "\n" + details +
+                                if (report.decision.supported) "" else
+                                    "\n当前环境不满足真实硬件虚拟化条件；不会回退到 QEMU。"
+                        }.getOrElse {
+                            "检测失败: " + it.javaClass.simpleName + " " + it.message.orEmpty()
+                        }
+                    }
                 },
                 onConfigure = { configOpen = true }, count = artifacts.size
             )
