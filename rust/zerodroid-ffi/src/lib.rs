@@ -6,6 +6,7 @@
 use core::slice;
 use zerodroid_image_core::arm64_kernel::parse_arm64_linux_image;
 use zerodroid_image_core::legacy_boot::parse_legacy_boot_image;
+use zerodroid_image_core::image_probe::{probe_image_prefix, ImageProbe};
 use zerodroid_image_core::{ParseBudget, ParseError};
 
 pub const ZDROID_RUST_OK: u32 = 0;
@@ -225,5 +226,27 @@ mod image_probe_ffi_tests {
         assert_eq!(unsafe { zdroid_rust_probe_image_prefix(core::ptr::null(), 0) }, 0);
         // SAFETY: The byte array is valid; the function rejects lengths above 64.
         assert_eq!(unsafe { zdroid_rust_probe_image_prefix(bytes.as_ptr(), bytes.len()) }, 0);
+    }
+}
+
+/// # Safety
+/// data must reference length readable bytes for the duration of this call.
+#[no_mangle]
+pub unsafe extern "C" fn zdroid_rust_probe_image_prefix(data: *const u8, length: usize) -> u32 {
+    if data.is_null() || length == 0 || length > 64 || length > isize::MAX as usize {
+        return 0;
+    }
+    // SAFETY: Input pointer validity and lifetime are part of this C ABI contract.
+    let input = unsafe { slice::from_raw_parts(data, length) };
+    match probe_image_prefix(input) {
+        ImageProbe::Unknown => 0,
+        ImageProbe::AndroidSparse => 1,
+        ImageProbe::AndroidBoot => 2,
+        ImageProbe::AndroidVendorBoot => 3,
+        ImageProbe::AvbVbmeta => 4,
+        ImageProbe::AndroidPayload => 5,
+        ImageProbe::ZipArchive => 6,
+        ImageProbe::Arm64LinuxImage => 7,
+        ImageProbe::FlattenedDeviceTree => 8,
     }
 }
