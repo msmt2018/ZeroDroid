@@ -659,29 +659,121 @@ private fun ConfigSlider(label: String, value: Float, range: ClosedFloatingPoint
     }
 }
 @Composable
+private enum class SettingsCategory(val title: String, val detail: String) {
+    GENERAL("常规", "默认 Guest profile、启动行为与虚拟机默认配置"),
+    CPU_MEMORY("处理器与内存", "vCPU 拓扑、RAM 分配与资源策略"),
+    DISPLAY("显示", "分辨率、密度、图形输出与旋转"),
+    STORAGE("存储", "虚拟磁盘、分区映射与共享目录"),
+    NETWORK("网络", "VirtIO 网卡、NAT、桥接与 DNS"),
+    DEVICES("虚拟设备", "电源、传感器、输入、串口与设备身份"),
+    SECURITY("安全", "AVB、Verified Boot、密钥与 Guest 隔离"),
+    ADVANCED("高级", "Hypervisor、启动参数、快照与调度策略"),
+    DEVELOPER("开发者", "Guest Kernel 日志、控制台与诊断")
+}
+
+@Composable
 private fun SettingsPage(modifier: Modifier, onVmSettings: () -> Unit) {
-    Page(modifier) {
-        Heading("应用设置", "按功能域组织的 Material 3 设置")
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("虚拟机默认配置", style = MaterialTheme.typography.titleMedium)
-                Text("CPU、内存、Android profile、显示密度与虚拟设备身份")
-                OutlinedButton(onClick = onVmSettings, modifier = Modifier.fillMaxWidth()) { Text("打开虚拟机配置") }
+    var selected by remember { mutableStateOf<SettingsCategory?>(null) }
+    if (selected == null) {
+        Page(modifier) {
+            Heading("应用设置", "按功能域分层管理 Host 与 Guest 配置")
+            SettingsCategory.entries.forEach { category ->
+                Card {
+                    TextButton(
+                        onClick = { selected = category },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(category.title, style = MaterialTheme.typography.titleMedium)
+                            Text(category.detail, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("配置状态", style = MaterialTheme.typography.titleMedium)
+                    Text("部分开关当前仅提供设置界面状态，尚未写入持久化配置或应用到 Guest 设备模型。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
-        ToggleSetting("共享剪贴板", "Guest / Host 剪贴板桥接", false)
-        ToggleSetting("虚拟网络", "VirtIO 网络与 NAT / 桥接策略", true)
-        ToggleSetting("快照与检查点", "保存 Guest 内存和设备状态", false)
-        ToggleSetting("启动时自动运行", "恢复上次虚拟机", false)
-        ToggleSetting("调试日志", "记录 VM、Guest Kernel 与 VirtIO 事件", true)
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("运行时边界", style = MaterialTheme.typography.titleMedium)
-                Text("这些开关目前是 UI 配置入口，尚未绑定运行时服务。硬件虚拟化不可用时必须报告 UNSUPPORTED，不得回退到 QEMU。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        Page(modifier) {
+            OutlinedButton(onClick = { selected = null }) { Text("返回设置分类") }
+            Heading(selected!!.title, selected!!.detail)
+            when (selected!!) {
+                SettingsCategory.GENERAL -> {
+                    Card {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("虚拟机默认配置", style = MaterialTheme.typography.titleMedium)
+                            Text("CPU、内存、Android profile、显示密度与 Guest 设备身份")
+                            OutlinedButton(onClick = onVmSettings, modifier = Modifier.fillMaxWidth()) {
+                                Text("打开虚拟机创建配置")
+                            }
+                        }
+                    }
+                    ToggleSetting("启动时自动运行", "启动 Host 应用时恢复选定 VM", false)
+                    ToggleSetting("关闭时请求 Guest 关机", "优先执行 Guest shutdown，再释放后端资源", true)
+                }
+                SettingsCategory.CPU_MEMORY -> {
+                    var vcpus by remember { mutableFloatStateOf(4f) }
+                    var ram by remember { mutableFloatStateOf(4f) }
+                    ConfigSlider("默认 vCPU", vcpus, 1f..16f, { vcpus = it }, vcpus.toInt().toString())
+                    ConfigSlider("默认 RAM", ram, 1f..16f, { ram = it }, ram.toInt().toString() + " GiB")
+                    ToggleSetting("允许资源超配", "仅在后端明确支持并提供隔离保证时启用", false)
+                }
+                SettingsCategory.DISPLAY -> {
+                    var density by remember { mutableFloatStateOf(420f) }
+                    ConfigSlider("默认显示密度", density, 120f..640f, { density = it }, density.toInt().toString() + " dpi")
+                    ToggleSetting("自动适配窗口尺寸", "Host 窗口变化时调整 Guest 显示区域", true)
+                    ToggleSetting("硬件图形加速", "需要经过验证的 GPU / 图形桥接后端", false)
+                }
+                SettingsCategory.STORAGE -> {
+                    ToggleSetting("动态分区映射", "读取 super / LP metadata 并构建逻辑分区视图", true)
+                    ToggleSetting("共享目录", "通过受控 VirtIO 文件系统暴露目录", false)
+                    ToggleSetting("只读系统分区", "默认保护 system/vendor 等基础分区", true)
+                }
+                SettingsCategory.NETWORK -> {
+                    ToggleSetting("虚拟网络设备", "VirtIO-net；没有设备模型时保持不可用", false)
+                    ToggleSetting("NAT 网络", "由 Host 网络服务提供地址转换", false)
+                    ToggleSetting("桥接网络", "依赖宿主权限与网络后端能力", false)
+                }
+                SettingsCategory.DEVICES -> {
+                    ToggleSetting("虚拟电池", "向 Guest 暴露电池状态与充电事件", false)
+                    ToggleSetting("虚拟传感器", "按设备模型提供传感器数据", false)
+                    ToggleSetting("Guest 设备身份", "Serial、Wi-Fi MAC 与可选 telephony identity", true)
+                    OutlinedButton(onClick = onVmSettings, modifier = Modifier.fillMaxWidth()) {
+                        Text("编辑虚拟机设备身份")
+                    }
+                }
+                SettingsCategory.SECURITY -> {
+                    ToggleSetting("检查 AVB 元数据", "解析 vbmeta 与 descriptor；不等于验证签名信任链", true)
+                    ToggleSetting("强制 Verified Boot 策略", "需要可信密钥与完整验证实现", false)
+                    ToggleSetting("只读导入源", "不修改原始 SAF 文档", true)
+                }
+                SettingsCategory.ADVANCED -> {
+                    ToggleSetting("优先 Android Virtualization Framework", "仅在 API、服务和授权证据全部满足时选择", true)
+                    ToggleSetting("允许 Direct KVM", "需要应用被授权并验证 EL2、stage-2、GIC 与 VM 创建", false)
+                    ToggleSetting("Guest 快照", "需要后端支持内存和设备状态一致性快照", false)
+                }
+                SettingsCategory.DEVELOPER -> {
+                    ToggleSetting("详细运行日志", "记录 Host、Hypervisor、Guest Kernel 和 VirtIO 事件", true)
+                    ToggleSetting("串口控制台", "需要真实 Guest console 设备与日志流", true)
+                    ToggleSetting("保留解析诊断", "记录镜像 parser 的错误码与兼容性阻断项", true)
+                }
             }
+            Text(
+                "注意：当前分类与开关构成设置 UI/交互层；未接通的选项不会伪装成已生效的 Hypervisor、网络、GPU 或 Guest 功能。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
+
 @Composable
 private fun ToggleSetting(title: String, detail: String, initial: Boolean) {
     var checked by remember { mutableStateOf(initial) }
