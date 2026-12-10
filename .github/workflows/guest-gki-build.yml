@@ -1,0 +1,51 @@
+name: Guest GKI Kernel Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: ARM64 Android Guest GKI profile
+        required: true
+        type: choice
+        default: android16-gki-6.12
+        options:
+          - android15-gki-6.6
+          - android16-gki-6.12
+          - android17-gki-6.18
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guest-gki-${{ inputs.profile }}
+  cancel-in-progress: false
+
+jobs:
+  build-gki:
+    # Full AOSP kernel builds are intentionally manual: large disk and CPU requirements.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout ZeroDroid
+        uses: actions/checkout@v4
+
+      - name: Install kernel build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl python3 openjdk-17-jdk             build-essential bc bison flex libssl-dev libelf-dev             repo unzip zip
+
+      - name: Build ARM64 Guest GKI
+        env:
+          ZERODROID_KERNEL_WORKSPACE: ${{ runner.temp }}/gki-work
+          ZERODROID_KERNEL_OUT: ${{ runner.temp }}/gki-dist
+        run: |
+          chmod +x kernel/scripts/build-gki.sh
+          kernel/scripts/build-gki.sh "${{ inputs.profile }}"
+
+      - name: Upload GKI distribution and hashes
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerodroid-${{ inputs.profile }}-gki
+          path: ${{ runner.temp }}/gki-dist/
+          if-no-files-found: error
+          retention-days: 14
