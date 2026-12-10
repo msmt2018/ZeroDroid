@@ -200,3 +200,30 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod image_probe_ffi_tests {
+    use super::*;
+
+    #[test]
+    fn c_abi_probes_bounded_prefix_and_distinguishes_zip_from_payload() {
+        let vbmeta = b"AVB0";
+        // SAFETY: The byte string remains valid for the duration of this call.
+        assert_eq!(unsafe { zdroid_rust_probe_image_prefix(vbmeta.as_ptr(), vbmeta.len()) }, 4);
+        let zip = [0x50_u8, 0x4b, 0x03, 0x04];
+        // SAFETY: The byte array remains valid for the duration of this call.
+        assert_eq!(unsafe { zdroid_rust_probe_image_prefix(zip.as_ptr(), zip.len()) }, 6);
+        let payload = b"CrAU";
+        // SAFETY: The byte string remains valid for the duration of this call.
+        assert_eq!(unsafe { zdroid_rust_probe_image_prefix(payload.as_ptr(), payload.len()) }, 5);
+    }
+
+    #[test]
+    fn c_abi_rejects_empty_and_overlong_prefixes_as_unknown() {
+        let bytes = [0_u8; 65];
+        // SAFETY: Null is checked before dereference.
+        assert_eq!(unsafe { zdroid_rust_probe_image_prefix(core::ptr::null(), 0) }, 0);
+        // SAFETY: The byte array is valid; the function rejects lengths above 64.
+        assert_eq!(unsafe { zdroid_rust_probe_image_prefix(bytes.as_ptr(), bytes.len()) }, 0);
+    }
+}

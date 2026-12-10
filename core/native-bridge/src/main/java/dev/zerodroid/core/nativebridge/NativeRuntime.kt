@@ -8,8 +8,16 @@ object NativeRuntime {
 
     external fun abiVersion(): Int
     private external fun probeHostCapabilitiesRaw(): IntArray?
+    private external fun probeImageFormatRaw(buffer: ByteBuffer): Int
     private external fun parseArm64KernelImageRaw(buffer: ByteBuffer, maxInputBytes: Long, maxImageBytes: Long): LongArray?
     private external fun parseLegacyBootImageRaw(buffer: ByteBuffer, maxInputBytes: Long, maxPayloadBytes: Long): LongArray?
+
+    /** Signature-only probe; a positive result is not full image validation. */
+    fun probeImageFormat(buffer: ByteBuffer): NativeImageProbe {
+        require(buffer.isDirect) { "Image signature probing requires a direct ByteBuffer" }
+        require(buffer.remaining() in 1..64) { "Image prefix must contain 1..64 bytes" }
+        return NativeImageProbe.fromWireValue(probeImageFormatRaw(buffer.slice()))
+    }
 
     /**
      * Probes the process-visible KVM device interface.

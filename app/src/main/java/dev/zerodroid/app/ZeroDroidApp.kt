@@ -23,6 +23,10 @@ import dev.zerodroid.core.model.ImportArtifactId
 import dev.zerodroid.core.model.ImportKind as DomainImportKind
 import dev.zerodroid.core.model.ImportSource
 import dev.zerodroid.core.model.ImportStage
+import dev.zerodroid.core.model.ImageFormat
+import dev.zerodroid.core.nativebridge.NativeImageProbe
+import dev.zerodroid.core.nativebridge.NativeRuntime
+import java.nio.ByteBuffer
 import dev.zerodroid.core.model.VmState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -99,21 +103,28 @@ fun ZeroDroidApp() {
                     uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            val (name, size) = documentInfo(context.contentResolver, uri)
-            val domainKind = when (kind) {
-                ImportKind.ROM -> DomainImportKind.ROM
-                ImportKind.FIRMWARE -> DomainImportKind.FIRMWARE_BUNDLE
-                ImportKind.KERNEL -> DomainImportKind.KERNEL_IMAGE
-            }
-            val artifact = ImportArtifact(
-                id = ImportArtifactId(UUID.randomUUID().toString()),
-                kind = domainKind,
-                source = ImportSource(uri.toString(), name, size),
-                stage = ImportStage.QUEUED
-            )
             scope.launch {
+                val (name, size, detected) = withContext(Dispatchers.IO) {
+                    val info = documentInfo(context.contentResolver, uri)
+                    Triple(info.first, info.second, probeDocumentFormat(context.contentResolver, uri))
+                }
+                val domainKind = when (kind) {
+                    ImportKind.ROM -> DomainImportKind.ROM
+                    ImportKind.FIRMWARE -> DomainImportKind.FIRMWARE_BUNDLE
+                    ImportKind.KERNEL -> DomainImportKind.KERNEL_IMAGE
+                }
+                val artifact = ImportArtifact(
+                    id = ImportArtifactId(UUID.randomUUID().toString()),
+                    kind = domainKind,
+                    source = ImportSource(uri.toString(), name, size),
+                    stage = ImportStage.QUEUED,
+                    detectedFormat = detected
+                )
                 runCatching { withContext(Dispatchers.IO) { store.saveImport(artifact) } }
-                    .onSuccess { artifacts.add(0, artifact) }
+                    .onSuccess {
+                        artifacts.add(0, artifact)
+                        snackbar.showSnackbar("已登记 $name · 格式签名: ${detected.uiTitle()}；完整解析尚未执行。")
+                    }
                     .onFailure {
                         snackbar.showSnackbar("导入记录保存失败: " + (it.message ?: it.javaClass.simpleName))
                     }
@@ -233,6 +244,49 @@ fun ZeroDroidApp() {
             Tab.SETTINGS -> SettingsPage(Modifier.padding(padding)) { configOpen = true }
         }
     }
+}
+
+private fun probeDocumentFormat(resolver: ContentResolver, uri: Uri): ImageFormat {
+    val prefix = resolver.openInputStream(uri)?.use { stream ->
+        val bytes = ByteArray(64)
+        val count = stream.read(bytes)
+        if (count <= 0) null else bytes.copyOf(count)
+    } ?: return ImageFormat.UNKNOWN
+    val direct = ByteBuffer.allocateDirect(prefix.size)
+    direct.put(prefix)
+    direct.flip()
+    val detected = runCatching { NativeRuntime.probeImageFormat(direct) }
+        .getOrDefault(NativeImageProbe.UNKNOWN)
+    return when (detected) {
+        NativeImageProbe.ANDROID_SPARSE -> ImageFormat.ANDROID_SPARSE
+        NativeImageProbe.ANDROID_BOOT -> ImageFormat.ANDROID_BOOT
+        NativeImageProbe.ANDROID_VENDOR_BOOT -> ImageFormat.ANDROID_VENDOR_BOOT
+        NativeImageProbe.AVB_VBMETA -> ImageFormat.AVB_VBMETA
+        NativeImageProbe.ANDROID_PAYLOAD -> ImageFormat.OTA_PAYLOAD
+        NativeImageProbe.ZIP_ARCHIVE -> ImageFormat.ZIP
+        NativeImageProbe.ARM64_LINUX_IMAGE -> ImageFormat.ARM64_KERNEL_IMAGE
+        NativeImageProbe.FLATTENED_DEVICE_TREE -> ImageFormat.DTB
+        NativeImageProbe.UNKNOWN -> ImageFormat.UNKNOWN
+    }
+}
+
+private fun ImageFormat.uiTitle(): String = when (this) {
+    ImageFormat.UNKNOWN -> "未知"
+    ImageFormat.ZIP -> "ZIP 容器（尚未验证 OTA 内容）"
+    ImageFormat.OTA_PAYLOAD -> "Android payload"
+    ImageFormat.ANDROID_SPARSE -> "Android sparse image"
+    ImageFormat.RAW_PARTITION -> "Raw 分区镜像"
+    ImageFormat.SUPER_LP -> "Dynamic partition / super"
+    ImageFormat.ANDROID_BOOT -> "Android boot image"
+    ImageFormat.ANDROID_VENDOR_BOOT -> "Android vendor_boot"
+    ImageFormat.ANDROID_INIT_BOOT -> "Android init_boot"
+    ImageFormat.AVB_VBMETA -> "AVB vbmeta"
+    ImageFormat.ARM64_KERNEL_IMAGE -> "ARM64 Linux Image"
+    ImageFormat.DTB -> "Flattened Device Tree"
+    ImageFormat.DTBO -> "Device Tree Overlay"
+    ImageFormat.EXT4 -> "ext4"
+    ImageFormat.EROFS -> "EROFS"
+    ImageFormat.F2FS -> "F2FS"
 }
 
 private fun documentInfo(resolver: ContentResolver, uri: Uri): Pair<String, Long?> {
@@ -447,6 +501,7 @@ private fun ArtifactRow(item: ImportArtifact) {
             Text(item.source.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(item.kind.uiTitle() + " · " + bytes(item.source.declaredSizeBytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(item.stage.uiTitle(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+            Text("签名识别: " + item.detectedFormat.uiTitle(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
