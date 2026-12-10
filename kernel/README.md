@@ -28,6 +28,28 @@ tools/bazel run //common:kernel_aarch64_dist
 
 Expected distribution directory: `out/kernel_aarch64/dist/`. Actual artifacts are branch-defined; the script only verifies the directory and does not fabricate a boot image. Source checkout and output are kept under `kernel/work/` and `kernel/out/` by default (override with `ZERODROID_KERNEL_WORKSPACE` and `ZERODROID_KERNEL_OUT`).
 
+## Guest virtual-device contract
+
+The first Guest machine profile is PCI + VirtIO, matching the Android 16 6.12 ARM64 GKI baseline. Its required kernel configuration and module artifacts are recorded in `guest-device-contract.json`; the hardware and DTB contract is documented in `guest-device-contract.md`.
+
+Run the offline contract tests with:
+
+```bash
+python3 -m unittest discover -s kernel/tests -v
+```
+
+After a real kernel build, extract the final kernel `.config` and module tree and audit them with:
+
+```bash
+python3 kernel/scripts/validate-guest-kernel.py \
+  --config /path/to/final/.config \
+  --modules-dir /path/to/modules
+```
+
+This audit is not yet automatically wired to the upstream Bazel output because the branch-specific final `.config` location and distribution layout have not been verified by a completed full build. Do not treat synthetic unit fixtures as evidence of a real GKI build.
+
+The initial contract does not enable or claim VirtIO network, GPU, input or audio. These require additional driver, device-model and Android userspace work.
+
 ## Reproducibility
 
 Profiles pin the manifest branch name, not a release commit. For reproducible release builds, record the resolved manifest revision and all repo project SHAs, toolchain revision, build config, build logs, and artifact SHA-256 values in a build provenance file. This foundation deliberately reports that the build is branch-based until immutable pins are committed.
