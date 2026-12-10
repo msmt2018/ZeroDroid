@@ -57,6 +57,7 @@ fun ZeroDroidApp() {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val store = remember { ZeroDroidStore(context.applicationContext) }
     var tab by remember { mutableStateOf(Tab.HOME) }
     var kind by remember { mutableStateOf(ImportKind.ROM) }
     var configOpen by remember { mutableStateOf(false) }
@@ -71,6 +72,25 @@ fun ZeroDroidApp() {
     var capability by remember { mutableStateOf("尚未检测宿主虚拟化能力") }
     val artifacts = remember { mutableStateListOf<ImportArtifact>() }
     val virtualMachines = remember { mutableStateListOf<VmUiModel>() }
+    val parsedSystems = remember { mutableStateListOf<StoredParsedSystemRecord>() }
+
+    LaunchedEffect(store) {
+        val snapshot = withContext(Dispatchers.IO) {
+            Triple(store.loadImports(), store.loadVms(), store.loadParsedSystems())
+        }
+        artifacts.clear()
+        artifacts.addAll(snapshot.first)
+        virtualMachines.clear()
+        virtualMachines.addAll(snapshot.second.map { record ->
+            VmUiModel(
+                id = record.id, name = record.name, profile = record.profile,
+                vcpus = record.vcpus, memoryGiB = record.memoryGiB,
+                densityDpi = record.densityDpi, identity = record.identity, state = record.state
+            )
+        })
+        parsedSystems.clear()
+        parsedSystems.addAll(snapshot.third)
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -85,16 +105,19 @@ fun ZeroDroidApp() {
                 ImportKind.FIRMWARE -> DomainImportKind.FIRMWARE_BUNDLE
                 ImportKind.KERNEL -> DomainImportKind.KERNEL_IMAGE
             }
-            artifacts.add(
-                0,
-                ImportArtifact(
-                    id = ImportArtifactId(UUID.randomUUID().toString()),
-                    kind = domainKind,
-                    source = ImportSource(uri.toString(), name, size),
-                    stage = ImportStage.QUEUED
-                )
+            val artifact = ImportArtifact(
+                id = ImportArtifactId(UUID.randomUUID().toString()),
+                kind = domainKind,
+                source = ImportSource(uri.toString(), name, size),
+                stage = ImportStage.QUEUED
             )
-            scope.launch { snackbar.showSnackbar("已登记 " + name + "；镜像解析尚未执行。") }
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { store.saveImport(artifact) } }
+                    .onSuccess { artifacts.add(0, artifact) }
+                    .onFailure {
+                        snackbar.showSnackbar("导入记录保存失败: " + (it.message ?: it.javaClass.simpleName))
+                    }
+            }
         }
     }
 
@@ -136,22 +159,35 @@ fun ZeroDroidApp() {
                 serial, { serial = it.take(64) }, mac, { mac = it.take(17) },
                 onBack = { configOpen = false },
                 onSave = { identity ->
-                    virtualMachines.add(
-                        0,
-                        VmUiModel(
-                            id = UUID.randomUUID().toString(),
-                            name = vmName.trim(),
-                            profile = profile,
-                            vcpus = cpu.toInt(),
-                            memoryGiB = ram.toInt(),
-                            densityDpi = dpi.toInt(),
-                            identity = identity
-                        )
+                    val record = StoredVmRecord(
+                        id = UUID.randomUUID().toString(),
+                        name = vmName.trim(),
+                        profile = profile,
+                        vcpus = cpu.toInt(),
+                        memoryGiB = ram.toInt(),
+                        densityDpi = dpi.toInt(),
+                        identity = identity,
+                        state = VmState.CREATED
                     )
-                    configOpen = false
-                    tab = Tab.VMS
                     scope.launch {
-                        snackbar.showSnackbar("虚拟机配置已加入当前会话列表；尚未持久化或启动。")
+                        runCatching { withContext(Dispatchers.IO) { store.saveVm(record) } }
+                            .onSuccess {
+                                virtualMachines.add(
+                                    0,
+                                    VmUiModel(
+                                        id = record.id, name = record.name, profile = record.profile,
+                                        vcpus = record.vcpus, memoryGiB = record.memoryGiB,
+                                        densityDpi = record.densityDpi, identity = record.identity,
+                                        state = record.state
+                                    )
+                                )
+                                configOpen = false
+                                tab = Tab.VMS
+                                snackbar.showSnackbar("虚拟机配置已持久化；运行后端尚未接通。")
+                            }
+                            .onFailure {
+                                snackbar.showSnackbar("虚拟机配置保存失败: " + (it.message ?: it.javaClass.simpleName))
+                            }
                     }
                 }
             )
@@ -187,7 +223,7 @@ fun ZeroDroidApp() {
                 onCreate = { configOpen = true }
             )
             Tab.SYSTEMS -> Systems(
-                Modifier.padding(padding), artifacts,
+                Modifier.padding(padding), artifacts, parsedSystems,
                 onImport = { tab = Tab.IMPORT }, onConfigure = { configOpen = true }
             )
             Tab.IMPORT -> ImportPage(
@@ -349,12 +385,28 @@ private fun VirtualMachines(
 }
 
 @Composable
-private fun Systems(modifier: Modifier, artifacts: List<ImportArtifact>, onImport: () -> Unit, onConfigure: () -> Unit) {
+private fun Systems(modifier: Modifier, artifacts: List<ImportArtifact>, parsedSystems: List<StoredParsedSystemRecord>, onImport: () -> Unit, onConfigure: () -> Unit) {
     Page(modifier) {
         Heading("已安装的系统", "完成镜像解析、兼容性检查和部署的 Guest 系统会显示在这里")
+        if (parsedSystems.isNotEmpty()) {
+            Heading("已解析系统", parsedSystems.size.toString() + " 个解析记录")
+            parsedSystems.forEach { system ->
+                Card {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(system.displayName, style = MaterialTheme.typography.titleMedium)
+                        Text("解析时间: " + system.inspectedAtEpochMillis.toString())
+                        Text("来源: " + system.sourceArtifactIdsJson, style = MaterialTheme.typography.bodySmall)
+                        Text("分区索引: " + system.partitionsJson, style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text("兼容性报告: " + system.compatibilityJson, style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
         Card {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("尚无已安装系统", style = MaterialTheme.typography.titleMedium)
+                Text(if (parsedSystems.isEmpty()) "尚无已解析系统" else "继续导入其它系统", style = MaterialTheme.typography.titleMedium)
                 Text("ROM 导入后还需解析 payload/OTA、LP 动态分区、AVB、文件系统和 Guest Kernel 兼容性，成功部署后才会出现在此列表。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("导入 ROM / GSI") }
                 OutlinedButton(onClick = onConfigure, modifier = Modifier.fillMaxWidth()) { Text("配置新虚拟机") }
