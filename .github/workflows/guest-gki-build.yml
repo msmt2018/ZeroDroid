@@ -37,7 +37,7 @@ jobs:
       - name: Validate kernel scripts, Guest contracts and ARM64 DTB
         run: |
           bash -n kernel/scripts/build-gki.sh
-          python3 -m py_compile kernel/scripts/resolve-profile.py kernel/scripts/validate-guest-kernel.py kernel/scripts/validate-guest-dtb.py kernel/scripts/generate-guest-dts.py
+          python3 -m py_compile kernel/scripts/resolve-profile.py kernel/scripts/validate-guest-kernel.py kernel/scripts/validate-guest-dtb.py kernel/scripts/generate-guest-dts.py kernel/scripts/generate-guest-dts-from-spec.py
           python3 -m unittest discover -s kernel/tests -v
           mkdir -p "${{ runner.temp }}/zerodroid-dtb"
           python3 kernel/scripts/generate-guest-dts.py --vcpu-count 4 --memory-bytes 1073741824 --output "${{ runner.temp }}/zerodroid-dtb/default.dts"

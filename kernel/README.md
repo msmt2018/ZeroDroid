@@ -49,8 +49,8 @@ The template fixes the initial MMIO map. The direct-argument generator validates
 
 ```bash
 # The Rust caller writes GuestMachineSpec::to_dts_spec_json() to machine-spec.json.
-python3 kernel/scripts/generate-guest-dts-from-spec.py \\
-  --machine-spec-json /path/to/machine-spec.json \\
+python3 kernel/scripts/generate-guest-dts-from-spec.py \
+  --machine-spec-json /path/to/machine-spec.json \
   --output /tmp/zerodroid-guest.dts
 ```
 
