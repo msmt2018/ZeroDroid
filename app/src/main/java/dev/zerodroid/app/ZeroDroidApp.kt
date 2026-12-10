@@ -17,8 +17,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.zerodroid.core.nativebridge.NativeRuntime
+import dev.zerodroid.core.model.GuestDeviceIdentity
+import dev.zerodroid.core.model.ImportArtifact
+import dev.zerodroid.core.model.ImportArtifactId
+import dev.zerodroid.core.model.ImportKind as DomainImportKind
+import dev.zerodroid.core.model.ImportSource
+import dev.zerodroid.core.model.ImportStage
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.UUID
 
 private enum class Tab(val title: String, val glyph: String) {
     HOME("概览", "⌂"), SYSTEMS("系统", "▣"), IMPORT("导入", "⇧"), SETTINGS("设置", "⚙")
@@ -28,7 +35,6 @@ private enum class ImportKind(val title: String, val detail: String) {
     FIRMWARE("固件 / 分区", "boot、vendor_boot、init_boot、vbmeta、dtbo、super 等"),
     KERNEL("Kernel / DTB", "Android GKI Image、Image.gz、DTB、DTBO、initramfs")
 }
-private data class Artifact(val name: String, val uri: Uri, val size: Long?, val kind: ImportKind)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,10 +51,10 @@ fun ZeroDroidApp() {
     var ram by remember { mutableFloatStateOf(4f) }
     var dpi by remember { mutableFloatStateOf(420f) }
     var imei by remember { mutableStateOf("") }
-    var serial by remember { mutableStateOf("") }
+    var serial by remember { mutableStateOf("zerodroid-guest-01") }
     var mac by remember { mutableStateOf("02:00:00:00:00:01") }
     var capability by remember { mutableStateOf("尚未检测宿主虚拟化能力") }
-    val artifacts = remember { mutableStateListOf<Artifact>() }
+    val artifacts = remember { mutableStateListOf<ImportArtifact>() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -58,7 +64,20 @@ fun ZeroDroidApp() {
                 )
             }
             val (name, size) = documentInfo(context.contentResolver, uri)
-            artifacts.add(0, Artifact(name, uri, size, kind))
+            val domainKind = when (kind) {
+                ImportKind.ROM -> DomainImportKind.ROM
+                ImportKind.FIRMWARE -> DomainImportKind.FIRMWARE_BUNDLE
+                ImportKind.KERNEL -> DomainImportKind.KERNEL_IMAGE
+            }
+            artifacts.add(
+                0,
+                ImportArtifact(
+                    id = ImportArtifactId(UUID.randomUUID().toString()),
+                    kind = domainKind,
+                    source = ImportSource(uri.toString(), name, size),
+                    stage = ImportStage.QUEUED
+                )
+            )
             scope.launch { snackbar.showSnackbar("已登记 " + name + "；镜像解析尚未执行。") }
         }
     }
@@ -100,7 +119,7 @@ fun ZeroDroidApp() {
                 imei, { imei = it.filter(Char::isDigit).take(15) },
                 serial, { serial = it.take(64) }, mac, { mac = it.take(17) },
                 onBack = { configOpen = false },
-                onSave = { scope.launch { snackbar.showSnackbar("配置草稿已更新；尚未连接 VM 启动后端。") } }
+                onSave = { identity -> scope.launch { snackbar.showSnackbar("配置草稿已校验；IMEI 请求: " + identity.requestsTelephonyIdentity + "。尚未连接 VM 启动后端。") } }
             )
         } else when (tab) {
             Tab.HOME -> Home(
@@ -210,7 +229,7 @@ private fun Metric(label: String, value: String, modifier: Modifier) {
     } }
 }
 @Composable
-private fun Systems(modifier: Modifier, artifacts: List<Artifact>, onImport: () -> Unit, onConfigure: () -> Unit) {
+private fun Systems(modifier: Modifier, artifacts: List<ImportArtifact>, onImport: () -> Unit, onConfigure: () -> Unit) {
     Page(modifier) {
         Heading("已安装的系统", "完成镜像解析、兼容性检查和部署的 Guest 系统会显示在这里")
         Card {
@@ -228,7 +247,7 @@ private fun Systems(modifier: Modifier, artifacts: List<Artifact>, onImport: () 
     }
 }
 @Composable
-private fun ImportPage(modifier: Modifier, kind: ImportKind, onKind: (ImportKind) -> Unit, artifacts: List<Artifact>, onPick: () -> Unit) {
+private fun ImportPage(modifier: Modifier, kind: ImportKind, onKind: (ImportKind) -> Unit, artifacts: List<ImportArtifact>, onPick: () -> Unit) {
     Page(modifier) {
         Heading("ROM 与固件导入", "使用系统文件选择器；不执行 ROM 内附带脚本")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -250,14 +269,37 @@ private fun ImportPage(modifier: Modifier, kind: ImportKind, onKind: (ImportKind
     }
 }
 @Composable
-private fun ArtifactRow(item: Artifact) {
+private fun ArtifactRow(item: ImportArtifact) {
     Card {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(item.kind.title + " · " + bytes(item.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("已登记 · 等待格式解析", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+            Text(item.source.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.kind.uiTitle() + " · " + bytes(item.source.declaredSizeBytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(item.stage.uiTitle(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
         }
     }
+}
+
+private fun DomainImportKind.uiTitle(): String = when (this) {
+    DomainImportKind.ROM -> "ROM / GSI"
+    DomainImportKind.OTA_PACKAGE -> "OTA 包"
+    DomainImportKind.PARTITION_IMAGE -> "分区镜像"
+    DomainImportKind.FIRMWARE_BUNDLE -> "固件包"
+    DomainImportKind.KERNEL_IMAGE -> "Kernel 镜像"
+    DomainImportKind.DEVICE_TREE -> "DTB / DTBO"
+}
+
+private fun ImportStage.uiTitle(): String = when (this) {
+    ImportStage.QUEUED -> "已登记 · 等待解析"
+    ImportStage.COPYING -> "正在复制到工作区"
+    ImportStage.IDENTIFYING -> "正在识别镜像格式"
+    ImportStage.INSPECTING -> "正在检查镜像结构"
+    ImportStage.RESOLVING_PARTITIONS -> "正在解析分区"
+    ImportStage.CHECKING_AVB -> "正在检查 AVB"
+    ImportStage.CHECKING_COMPATIBILITY -> "正在检查 Guest 兼容性"
+    ImportStage.READY -> "解析完成 · 等待安装"
+    ImportStage.REJECTED -> "镜像不符合导入条件"
+    ImportStage.FAILED -> "解析失败"
+    ImportStage.CANCELLED -> "已取消"
 }
 
 @Composable
@@ -267,8 +309,9 @@ private fun VmConfig(
     cpu: Float, onCpu: (Float) -> Unit, ram: Float, onRam: (Float) -> Unit,
     dpi: Float, onDpi: (Float) -> Unit,
     imei: String, onImei: (String) -> Unit, serial: String, onSerial: (String) -> Unit,
-    mac: String, onMac: (String) -> Unit, onBack: () -> Unit, onSave: () -> Unit
+    mac: String, onMac: (String) -> Unit, onBack: () -> Unit, onSave: (GuestDeviceIdentity) -> Unit
 ) {
+    var identityError by remember { mutableStateOf<String?>(null) }
     Page(modifier) {
         OutlinedButton(onClick = onBack) { Text("返回") }
         Heading("基本配置", "最终可用范围由宿主能力与 Guest profile 决定")
@@ -288,7 +331,26 @@ private fun VmConfig(
         OutlinedTextField(imei, onImei, label = { Text("虚拟 IMEI（15 位数字）") }, supportingText = { Text("只有 Guest 基带/RIL 虚拟设备实现后才可能生效。") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(serial, onSerial, label = { Text("Guest 序列号") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(mac, onMac, label = { Text("虚拟 Wi-Fi MAC") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("保存配置草稿") }
+        identityError?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Button(
+            onClick = {
+                runCatching {
+                    GuestDeviceIdentity(
+                        serialNumber = serial.trim(),
+                        wifiMacAddress = mac.trim(),
+                        imei = imei.trim().ifBlank { null }
+                    )
+                }.onSuccess {
+                    identityError = null
+                    onSave(it)
+                }.onFailure {
+                    identityError = it.message ?: "虚拟设备身份配置无效"
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("验证并保存配置草稿") }
     }
 }
 @Composable
