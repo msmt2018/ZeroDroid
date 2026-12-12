@@ -117,3 +117,13 @@ Java_dev_zerodroid_core_nativebridge_NativeRuntime_parseLegacyBootImageRaw(
     env->SetLongArrayRegion(result, 0, 18, values);
     return result;
 }
+
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_zerodroid_core_nativebridge_NativeRuntime_probeImageFormatRaw(JNIEnv* env, jobject, jobject direct_buffer) {
+    if (direct_buffer == nullptr) return 0;
+    void* address = env->GetDirectBufferAddress(direct_buffer);
+    const jlong capacity = env->GetDirectBufferCapacity(direct_buffer);
+    if (address == nullptr || capacity <= 0 || capacity > 64) return 0;
+    return static_cast<jint>(zdroid_rust_probe_image_prefix(
+        static_cast<const std::uint8_t*>(address), static_cast<std::size_t>(capacity)));
+}

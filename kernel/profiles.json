@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "android15-gki-6.6": {
+      "manifest_url": "https://android.googlesource.com/kernel/manifest",
+      "manifest_branch": "common-android15-6.6",
+      "architecture": "arm64",
+      "bazel_target": "//common:kernel_aarch64_dist",
+      "system_family": "Android 15 GSI",
+      "validation": "not-yet-validated"
+    },
+    "android16-gki-6.12": {
+      "manifest_url": "https://android.googlesource.com/kernel/manifest",
+      "manifest_branch": "common-android16-6.12",
+      "architecture": "arm64",
+      "bazel_target": "//common:kernel_aarch64_dist",
+      "system_family": "Android 16 GSI",
+      "validation": "build-integration-foundation"
+    },
+    "android17-gki-6.18": {
+      "manifest_url": "https://android.googlesource.com/kernel/manifest",
+      "manifest_branch": "common-android17-6.18",
+      "architecture": "arm64",
+      "bazel_target": "//common:kernel_aarch64_dist",
+      "system_family": "Android 17 GSI",
+      "validation": "not-yet-validated"
+    }
+  }
+}

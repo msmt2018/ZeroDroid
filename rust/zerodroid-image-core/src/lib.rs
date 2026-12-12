@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod avb;
+pub mod image_probe;
 pub mod bootconfig;
 pub mod arm64_kernel;
 pub mod legacy_boot;

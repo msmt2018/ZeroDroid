@@ -21,6 +21,7 @@ typedef struct zdroid_rust_legacy_boot_image_info {
  uint64_t dtb_offset; uint64_t dtb_size; uint32_t recovery_dtbo_present; uint32_t dtb_present;
  uint64_t dtb_address; uint64_t total_indexed_bytes;
 } zdroid_rust_legacy_boot_image_info;
+uint32_t zdroid_rust_probe_image_prefix(const uint8_t* data, size_t length);
 uint32_t zdroid_rust_parse_arm64_kernel_image(const uint8_t* data, size_t length, uint64_t max_input_bytes, uint64_t max_image_bytes, zdroid_rust_arm64_kernel_image_info* out_info);
 uint32_t zdroid_rust_parse_legacy_boot_image(const uint8_t* data, size_t length, uint64_t max_input_bytes, uint64_t max_payload_bytes, zdroid_rust_legacy_boot_image_info* out_info);
 #ifdef __cplusplus
